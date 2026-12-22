@@ -18,218 +18,54 @@
      },
      "media": [
       {
-       "id": 1,
-       "idMal": 1,
+       "id": 999999001,
+       "idMal": 999999001,
        "title": {
-        "romaji": "Cowboy Bebop",
-        "english": "Cowboy Bebop",
-        "native": "カウボーイビバップ"
+        "romaji": "Example Title",
+        "english": "Example Title",
+        "native": "Example Title"
        },
        "type": "ANIME",
        "format": "TV",
        "status": "FINISHED",
-       "episodes": 26,
+       "episodes": 12,
        "duration": 24,
        "chapters": null,
        "volumes": null,
        "countryOfOrigin": "JP",
        "source": "ORIGINAL",
        "startDate": {
-        "year": 1998,
-        "month": 4,
+        "year": 2001,
+        "month": 2,
         "day": 3
        },
        "endDate": {
-        "year": 1999,
+        "year": 2001,
         "month": 4,
-        "day": 24
+        "day": 28
        },
-       "season": "SPRING",
-       "seasonYear": 1998,
+       "season": "WINTER",
+       "seasonYear": 2001,
        "genres": [
-        "Action",
-        "Adventure",
-        "Drama",
-        "Sci-Fi"
+        "Drama"
        ],
        "tags": [
         {
-         "name": "Space",
-         "category": "Setting-Universe",
-         "isAdult": false
-        },
-        {
-         "name": "Crime",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Episodic",
-         "category": "Technical",
-         "isAdult": false
-        },
-        {
-         "name": "Ensemble Cast",
-         "category": "Cast-Main Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Primarily Adult Cast",
-         "category": "Cast-Main Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Anti-Hero",
-         "category": "Cast-Main Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Philosophy",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Travel",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Tragedy",
-         "category": "Theme-Drama",
-         "isAdult": false
-        },
-        {
-         "name": "Found Family",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Noir",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Guns",
-         "category": "Theme-Action",
-         "isAdult": false
-        },
-        {
-         "name": "Male Protagonist",
-         "category": "Cast-Main Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Cyberpunk",
-         "category": "Theme-Sci-Fi",
-         "isAdult": false
-        },
-        {
-         "name": "Heterosexual",
-         "category": "Theme-Romance",
-         "isAdult": false
-        },
-        {
-         "name": "Female Protagonist",
-         "category": "Cast-Main Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Terrorism",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Cyborg",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Work",
-         "category": "Setting-Scene",
-         "isAdult": false
-        },
-        {
-         "name": "Martial Arts",
-         "category": "Theme-Action",
-         "isAdult": false
-        },
-        {
-         "name": "Cowboys",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Amnesia",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Tomboy",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Gambling",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Police",
-         "category": "Theme-Other-Organisations",
-         "isAdult": false
-        },
-        {
-         "name": "Yakuza",
-         "category": "Theme-Other-Organisations",
-         "isAdult": false
-        },
-        {
-         "name": "Drugs",
-         "category": "Theme-Other",
-         "isAdult": false
-        },
-        {
-         "name": "Nudity",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Cult",
-         "category": "Theme-Other-Organisations",
-         "isAdult": false
-        },
-        {
-         "name": "CGI",
-         "category": "Technical",
-         "isAdult": false
-        },
-        {
-         "name": "Tanned Skin",
-         "category": "Cast-Traits",
-         "isAdult": false
-        },
-        {
-         "name": "Circus",
-         "category": "Setting-Scene",
-         "isAdult": false
-        },
-        {
-         "name": "LGBTQ+ Themes",
-         "category": "Theme-Other",
+         "name": "Example Tag",
          "isAdult": false
         }
        ],
        "studios": {
         "nodes": [
          {
-          "id": 14,
-          "name": "Sunrise"
+          "id": 1,
+          "name": "Example Studio"
          }
         ]
        },
-       "averageScore": 86,
-       "popularity": 481837,
-       "favourites": 33611,
+       "averageScore": 70,
+       "popularity": 100,
+       "favourites": 5,
        "isAdult": false
       }
      ]
@@ -254,185 +90,54 @@
      },
      "media": [
       {
-       "id": 1,
-       "idMal": 1,
+       "id": 999999001,
+       "idMal": 999999001,
        "title": {
-        "romaji": "Cowboy Bebop",
-        "english": "Cowboy Bebop",
-        "native": "カウボーイビバップ"
+        "romaji": "Example Title",
+        "english": "Example Title",
+        "native": "Example Title"
        },
        "type": "ANIME",
        "format": "TV",
        "status": "FINISHED",
-       "episodes": 26,
+       "episodes": 12,
        "duration": 24,
        "chapters": null,
        "volumes": null,
        "countryOfOrigin": "JP",
        "source": "ORIGINAL",
        "startDate": {
-        "year": 1998,
-        "month": 4,
+        "year": 2001,
+        "month": 2,
         "day": 3
        },
        "endDate": {
-        "year": 1999,
+        "year": 2001,
         "month": 4,
-        "day": 24
+        "day": 28
        },
-       "season": "SPRING",
-       "seasonYear": 1998,
+       "season": "WINTER",
+       "seasonYear": 2001,
        "genres": [
-        "Action",
-        "Adventure",
-        "Drama",
-        "Sci-Fi"
+        "Drama"
        ],
        "tags": [
         {
-         "name": "Space",
-         "isAdult": false
-        },
-        {
-         "name": "Crime",
-         "isAdult": false
-        },
-        {
-         "name": "Episodic",
-         "isAdult": false
-        },
-        {
-         "name": "Primarily Adult Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Ensemble Cast",
-         "isAdult": false
-        },
-        {
-         "name": "Anti-Hero",
-         "isAdult": false
-        },
-        {
-         "name": "Travel",
-         "isAdult": false
-        },
-        {
-         "name": "Philosophy",
-         "isAdult": false
-        },
-        {
-         "name": "Found Family",
-         "isAdult": false
-        },
-        {
-         "name": "Tragedy",
-         "isAdult": false
-        },
-        {
-         "name": "Noir",
-         "isAdult": false
-        },
-        {
-         "name": "Guns",
-         "isAdult": false
-        },
-        {
-         "name": "Cyberpunk",
-         "isAdult": false
-        },
-        {
-         "name": "Male Protagonist",
-         "isAdult": false
-        },
-        {
-         "name": "Heterosexual",
-         "isAdult": false
-        },
-        {
-         "name": "Female Protagonist",
-         "isAdult": false
-        },
-        {
-         "name": "Terrorism",
-         "isAdult": false
-        },
-        {
-         "name": "Cyborg",
-         "isAdult": false
-        },
-        {
-         "name": "Work",
-         "isAdult": false
-        },
-        {
-         "name": "Martial Arts",
-         "isAdult": false
-        },
-        {
-         "name": "Cowboys",
-         "isAdult": false
-        },
-        {
-         "name": "Amnesia",
-         "isAdult": false
-        },
-        {
-         "name": "Tomboy",
-         "isAdult": false
-        },
-        {
-         "name": "Gambling",
-         "isAdult": false
-        },
-        {
-         "name": "Police",
-         "isAdult": false
-        },
-        {
-         "name": "Yakuza",
-         "isAdult": false
-        },
-        {
-         "name": "Drugs",
-         "isAdult": false
-        },
-        {
-         "name": "Cult",
-         "isAdult": false
-        },
-        {
-         "name": "Nudity",
-         "isAdult": false
-        },
-        {
-         "name": "CGI",
-         "isAdult": false
-        },
-        {
-         "name": "Tanned Skin",
-         "isAdult": false
-        },
-        {
-         "name": "Circus",
-         "isAdult": false
-        },
-        {
-         "name": "LGBTQ+ Themes",
+         "name": "Example Tag",
          "isAdult": false
         }
        ],
        "studios": {
         "nodes": [
          {
-          "id": 14,
-          "name": "Sunrise"
+          "id": 1,
+          "name": "Example Studio"
          }
         ]
        },
-       "averageScore": 86,
-       "popularity": 481837,
-       "favourites": 33611,
+       "averageScore": 70,
+       "popularity": 100,
+       "favourites": 5,
        "isAdult": false
       }
      ]

@@ -11,16 +11,7 @@ pyanilist harvests the anime and manga catalogue of [AniList](https://anilist.co
 
 It has no search or lookup client: it only harvests. The `pyanilist` package on PyPI, by another author, is a wrapper for the API.
 
-## Terms
-
-The [AniList terms of use](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) say:
-
-- "Free for non-commercial usage." Commercial use below 150 USD of revenue per month needs no permission.
-- "Using the AniList API as a backup or data storage service is strictly prohibited."
-- "**Hoarding** or mass collection of data from the AniList API is strictly prohibited."
-- "Use of the AniList API within competing, non-complementary services of the same nature is prohibited."
-
-The terms have no clause on AI use. Read them before you harvest.
+You are responsible for the terms of [AniList](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md).
 
 ## Install
 
@@ -36,6 +27,8 @@ uv pip install --prerelease=allow .
 
 ## Quickstart
 
+The result below comes from a made-up response.
+
 ```python
 from pyanilist.harvest.anilist_anime import AniListAnimeSource
 
@@ -46,7 +39,7 @@ print(cursor)
 ```
 
 ```text
-Cowboy Bebop 1998-04-03 ['Sunrise']
+Example Title 2001-02-03 ['Example Studio']
 {'type_idx': 0, 'page': 2}
 ```
 

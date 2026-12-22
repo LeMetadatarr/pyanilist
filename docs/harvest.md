@@ -9,17 +9,6 @@ see: dataset.md
 
 This page gets AniList titles into a JSONL file, from the command line or from Python. No API key is necessary.
 
-## Terms
-
-The [AniList terms of use](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) say:
-
-- "Free for non-commercial usage." Commercial use below 150 USD of revenue per month needs no permission.
-- "Using the AniList API as a backup or data storage service is strictly prohibited."
-- "**Hoarding** or mass collection of data from the AniList API is strictly prohibited."
-- "Use of the AniList API within competing, non-complementary services of the same nature is prohibited."
-
-The terms have no clause on AI use. Read them before you harvest.
-
 ## Example
 
 This run scans one ID. Remove the `max_id` line to scan all IDs.
@@ -93,7 +82,8 @@ Set `source.max_id` on the crawl, or `source.media_types` (for example `["MANGA"
 The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page. Run the same command again to continue.
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
-- After a complete `anilist_anime` run, the next run stops with `AttributeError` ([harvestkit issue 4](https://github.com/LeMetadatarr/harvestkit/issues/4)). Delete the checkpoint file to start again.
+- A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
+- With harvestkit older than 0.1.3a1, a run after a complete `anilist_anime` run stops with `AttributeError` ([harvestkit issue 4](https://github.com/LeMetadatarr/harvestkit/issues/4)). To start again, delete the checkpoint file.
 
 ## Timeout, proxy and user agent
 
@@ -121,14 +111,24 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 | Other HTTP error or network error | Retries each 10 seconds, without limit and without a log line ([issue 5](https://github.com/LeMetadatarr/pyanilist/issues/5)) | Skips the rest of the batch ([issue 4](https://github.com/LeMetadatarr/pyanilist/issues/4)) |
 | GraphQL `errors` in the response | Goes to the next media type | Skips the rest of the batch |
 
-An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, run the crawl again. It starts at ID 1 and adds only the missing rows.
+An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, delete `anilist_crawl_checkpoint.json` and run the crawl again. It starts at ID 1 and adds only the missing rows.
 
-## Publication
+## Publish to Hugging Face
 
-Do not publish the harvested data. A published dataset is a copy of AniList data for others, and the [AniList terms of use](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) say:
+The `hf` extra installs the publisher of harvestkit. `--dry-run` builds the dataset and uploads nothing.
 
-- "**Hoarding** or mass collection of data from the AniList API is strictly prohibited."
-- "Using the AniList API as a backup or data storage service is strictly prohibited."
+```bash
+uv pip install --prerelease=allow ".[hf]"
+python -m harvestkit.publish --name anilist_anime --output data --dry-run
+```
+
+An upload needs `--license`. For a licence that has no Hugging Face ID, give its name and a link:
+
+```bash
+python -m harvestkit.publish --name anilist_anime --output data --license other --license-name "AniList terms of use" --license-link https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md --source-name AniList --source-url https://anilist.co
+```
+
+The command uploads a private dataset to `LeData/media-metadata-anilist-anime`.
 
 ---
 [Home](index.md) · [Next →](dataset.md)
