@@ -15,5 +15,5 @@ To install it and make a first request, see the [quickstart](../README.md#quicks
 
 | Page | What you get there |
 | :--- | :--- |
-| [Run a harvest](harvest.md) | Commands, options, resume, rate limit, errors and publication |
+| [Run a harvest](harvest.md) | Commands, options, resume, rate limit, errors |
 | [Dataset fields](dataset.md) | The name, type and meaning of each field |

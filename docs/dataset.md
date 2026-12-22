@@ -60,7 +60,5 @@ A field without a value in AniList is `null`. The list fields are empty lists.
 | `favourites` | integer | Number of users with the title as a favourite |
 | `is_adult` | boolean | Adult title. The harvesters keep adult titles |
 
-The [publisher](harvest.md#publish-to-hugging-face) changes some types: `anilist_id`, `mal_id` and `studio_ids` become strings, and `is_adult` becomes an integer ([harvestkit issue 5](https://github.com/LeMetadatarr/harvestkit/issues/5)).
-
 ---
 [← Run a harvest](harvest.md) · [Home](index.md)

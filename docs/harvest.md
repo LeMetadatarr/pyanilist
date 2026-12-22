@@ -123,18 +123,12 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 
 An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, run the crawl again. It starts at ID 1 and adds only the missing rows.
 
-## Publish to Hugging Face
+## Publication
 
-The `hf` extra installs the publisher of harvestkit. `--dry-run` builds the dataset and uploads nothing.
+Do not publish the harvested data. A published dataset is a copy of AniList data for others, and the [AniList terms of use](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) say:
 
-```bash
-uv pip install --prerelease=allow ".[hf]"
-python -m harvestkit.publish --name anilist_anime --output data --dry-run
-```
-
-Without `--dry-run`, it uploads a private dataset to `LeData/media-metadata-anilist-anime`. `--repo` sets another repository, and `--public` makes it public. An upload is a copy of AniList data: see [Terms](#terms).
-
-The dataset card that the command uploads states `license: cc0-1.0`. harvestkit writes this value for each source. AniList grants no such licence. Correct the `license` field on the card after the upload, and do not use `--public` before you do.
+- "**Hoarding** or mass collection of data from the AniList API is strictly prohibited."
+- "Using the AniList API as a backup or data storage service is strictly prohibited."
 
 ---
 [Home](index.md) · [Next →](dataset.md)
