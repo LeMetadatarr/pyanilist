@@ -9,8 +9,6 @@ see: dataset.md
 
 This page gets AniList titles into a JSONL file, from the command line or from Python. No API key is necessary.
 
-The `robots.txt` file of the API host refuses AI crawlers.
-
 ## Example
 
 This run scans one ID. Remove the `max_id` line to scan all IDs.
