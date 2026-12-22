@@ -82,6 +82,7 @@ Set `source.max_id` on the crawl, or `source.media_types` (for example `["MANGA"
 The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page. Run the same command again to continue.
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
+- A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
 - With harvestkit older than 0.1.3a1, a run after a complete `anilist_anime` run stops with `AttributeError` ([harvestkit issue 4](https://github.com/LeMetadatarr/harvestkit/issues/4)). To start again, delete the checkpoint file.
 
 ## Timeout, proxy and user agent
@@ -110,7 +111,7 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 | Other HTTP error or network error | Retries each 10 seconds, without limit and without a log line ([issue 5](https://github.com/LeMetadatarr/pyanilist/issues/5)) | Skips the rest of the batch ([issue 4](https://github.com/LeMetadatarr/pyanilist/issues/4)) |
 | GraphQL `errors` in the response | Goes to the next media type | Skips the rest of the batch |
 
-An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, run the crawl again. It starts at ID 1 and adds only the missing rows.
+An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, delete `anilist_crawl_checkpoint.json` and run the crawl again. It starts at ID 1 and adds only the missing rows.
 
 ## Publish to Hugging Face
 
