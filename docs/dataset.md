@@ -1,90 +1,64 @@
-# Dataset
+# Dataset fields
+<!-- agent-hint
+covers: the fields of one row of anilist_anime.jsonl
+source: pyanilist/harvest/anilist_anime.py:map_row, pyanilist/harvest/anilist_crawl.py:map_row
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: harvest.md
+-->
 
-This repo produces the `anilist_anime` dataset: a JSONL dump of anime and manga titles from the AniList GraphQL catalog. Two harvesters write to the same file:
+Both harvesters write one flat JSON object for each anime or manga title to `<output>/anilist_anime.jsonl`.
 
-- `anilist_anime` paginates the catalog by media type (`ANIME`, `MANGA`, or `ALL`).
-- `anilist_crawl` scans sequential AniList IDs in batches and tops up the same file; rows already collected by `anilist_anime` are skipped.
-
-One row represents one anime or manga title.
-
-## Format
-
-The output is a JSONL file at `{output_dir}/anilist_anime.jsonl`. Each line is a flat JSON object with these fields:
-
-| Field | Type | Description |
-| --- | --- | --- |
-| `anilist_id` | integer | AniList ID |
-| `mal_id` | integer or null | MyAnimeList ID |
-| `title_romaji` | string or null | Romaji title |
-| `title_english` | string or null | English title |
-| `title_native` | string or null | Native title |
-| `type` | string or null | `ANIME` or `MANGA` |
-| `format` | string or null | Format, e.g. `TV`, `MOVIE`, `MANGA` |
-| `status` | string or null | Release status |
-| `episodes` | integer or null | Episode count |
-| `duration` | integer or null | Episode duration in minutes |
-| `chapters` | integer or null | Chapter count |
-| `volumes` | integer or null | Volume count |
-| `country_of_origin` | string or null | ISO country code |
-| `source_material` | string or null | Original source material |
-| `start_date` | string or null | Start date as `YYYY-MM-DD`, `YYYY-MM`, or `YYYY` |
-| `end_date` | string or null | End date as `YYYY-MM-DD`, `YYYY-MM`, or `YYYY` |
-| `season` | string or null | Release season |
-| `season_year` | integer or null | Release season year |
-| `genres` | list of strings | Genre list |
-| `tags` | list of strings | Non-adult tag names |
-| `studios` | list of strings | Main studio names |
-| `studio_ids` | list of integers | Main studio IDs |
-| `average_score` | integer or null | Average user score |
-| `popularity` | integer or null | Popularity count |
-| `favourites` | integer or null | Favourites count |
-| `is_adult` | boolean | Adult flag |
-
-## How to generate
-
-Install the package:
-
-```bash
-pip install pyanilist
-```
-
-Harvest anime:
-
-```bash
-pyanilist-harvest anilist_anime --output ~/.cache/metadatarr/scrapers/
-```
-
-Harvest manga, or both:
-
-```bash
-pyanilist-harvest anilist_anime --type MANGA --output ~/.cache/metadatarr/scrapers/
-pyanilist-harvest anilist_anime --type ALL --output ~/.cache/metadatarr/scrapers/
-```
-
-Top up missing IDs:
-
-```bash
-pyanilist-harvest anilist_crawl --output ~/.cache/metadatarr/scrapers/
-```
-
-Python equivalent:
+## Example
 
 ```python
+import json
 from pathlib import Path
-from pyanilist.harvest.anilist_anime import AniListAnimeSource
+from pyanilist.harvest.anilist_crawl import AniListCrawlSource
 
-src = AniListAnimeSource()
-src.run(Path.home() / ".cache/metadatarr/scrapers")
+source = AniListCrawlSource()
+source.max_id = 1
+source.run(Path("out"))
+row = json.loads(Path("out/anilist_anime.jsonl").read_text("utf-8"))
+print(row["type"], row["format"], row["country_of_origin"], row["start_date"])
 ```
 
-## Publish on Hugging Face
+```text
+ANIME TV JP 1998-04-03
+```
 
-Yes. The dataset is a clean, structured catalog of anime and manga metadata with multi-language titles, genres, tags, and popularity signals. It is useful for media-metadata projects, recommendation systems, and catalog classification.
+## Fields
 
-## ML tasks served
+A field without a value in AniList is `null`. The list fields are empty lists.
 
-- Genre and tag prediction from title and metadata.
-- Catalog classification into type, format, and status.
-- Recommendation systems based on genres, tags, studios, and popularity.
-- Cross-lingual title normalization and entity linking.
-- Release-window and seasonal-trend analysis.
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `anilist_id` | integer | AniList ID, the key for duplicates |
+| `mal_id` | integer | MyAnimeList ID |
+| `title_romaji` | string | Romaji title |
+| `title_english` | string | English title |
+| `title_native` | string | Title in the original script |
+| `type` | string | `ANIME` or `MANGA` |
+| `format` | string | Format, for example `TV`, `MOVIE`, `MANGA` |
+| `status` | string | Release status, for example `FINISHED` |
+| `episodes` | integer | Number of episodes |
+| `duration` | integer | Minutes per episode |
+| `chapters` | integer | Number of chapters |
+| `volumes` | integer | Number of volumes |
+| `country_of_origin` | string | ISO country code |
+| `source_material` | string | Source of the work, for example `ORIGINAL` |
+| `start_date` | string | `YYYY-MM-DD`, `YYYY-MM` or `YYYY` |
+| `end_date` | string | The same forms as `start_date` |
+| `season` | string | Release season, for example `SPRING` |
+| `season_year` | integer | Year of the release season |
+| `genres` | list of strings | Genres |
+| `tags` | list of strings | Tag names, without adult tags |
+| `studios` | list of strings | Names of the main studios |
+| `studio_ids` | list of integers | IDs of the main studios |
+| `average_score` | integer | Average user score |
+| `popularity` | integer | Popularity count |
+| `favourites` | integer | Number of users with the title as a favourite |
+| `is_adult` | boolean | Adult title. The harvesters keep adult titles |
+
+---
+[← Run a harvest](harvest.md) · [Home](index.md)
