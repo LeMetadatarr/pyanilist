@@ -26,8 +26,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-    # TODO: switch to "harvestkit>=0.1.0a1" once harvestkit is published to PyPI
-    "harvestkit @ git+https://github.com/LeMetadatarr/harvestkit@dev",
+    "harvestkit>=0.1.1a1",
     "requests>=2.25",
     "beautifulsoup4>=4.10",
 ]
@@ -53,3 +52,6 @@ include = ["pyanilist*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "pyanilist.version.__version__"}
+
+[tool.pytest.ini_options]
+markers = ["live: needs the network (deselected in CI with -m 'not live')"]
