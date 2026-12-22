@@ -3,7 +3,7 @@
 covers: the fields of one row of anilist_anime.jsonl
 source: pyanilist/harvest/anilist_anime.py:map_row, pyanilist/harvest/anilist_crawl.py:map_row
 generated: no
-verify: python docs/check_examples.py docs/dataset.md
+verify: python ../.github/scripts/check_examples.py
 see: harvest.md
 -->
 
@@ -20,36 +20,11 @@ source = AniListCrawlSource()
 source.max_id = 1
 source.run(Path("out"))
 row = json.loads(Path("out/anilist_anime.jsonl").read_text("utf-8"))
-print(*sorted(row), sep="\n")
+print(row["type"], row["format"], row["country_of_origin"], row["start_date"])
 ```
 
 ```text
-anilist_id
-average_score
-chapters
-country_of_origin
-duration
-end_date
-episodes
-favourites
-format
-genres
-is_adult
-mal_id
-popularity
-season
-season_year
-source_material
-start_date
-status
-studio_ids
-studios
-tags
-title_english
-title_native
-title_romaji
-type
-volumes
+ANIME TV JP 1998-04-03
 ```
 
 ## Fields
@@ -70,7 +45,7 @@ A field without a value in AniList is `null`. The list fields are empty lists.
 | `duration` | integer | Minutes per episode |
 | `chapters` | integer | Number of chapters |
 | `volumes` | integer | Number of volumes |
-| `country_of_origin` | string | Country code |
+| `country_of_origin` | string | ISO country code |
 | `source_material` | string | Source of the work, for example `ORIGINAL` |
 | `start_date` | string | `YYYY-MM-DD`, `YYYY-MM` or `YYYY` |
 | `end_date` | string | The same forms as `start_date` |
@@ -85,7 +60,7 @@ A field without a value in AniList is `null`. The list fields are empty lists.
 | `favourites` | integer | Number of users with the title as a favourite |
 | `is_adult` | boolean | Adult title. The harvesters keep adult titles |
 
-The [publisher](harvest.md#publish-to-hugging-face) changes some types: `anilist_id`, `mal_id` and `studio_ids` become strings, and `is_adult` becomes an integer.
+The [publisher](harvest.md#publish-to-hugging-face) changes some types: `anilist_id`, `mal_id` and `studio_ids` become strings, and `is_adult` becomes an integer ([harvestkit issue 5](https://github.com/LeMetadatarr/harvestkit/issues/5)).
 
 ---
 [← Run a harvest](harvest.md) · [Home](index.md)

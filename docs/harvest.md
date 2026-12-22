@@ -3,11 +3,22 @@
 covers: how to harvest AniList, resume a run, set HTTP options and read errors
 source: pyanilist/harvest/__init__.py:main, pyanilist/harvest/anilist_anime.py, pyanilist/harvest/anilist_crawl.py
 generated: no
-verify: python docs/check_examples.py docs/harvest.md
+verify: python ../.github/scripts/check_examples.py
 see: dataset.md
 -->
 
 This page gets AniList titles into a JSONL file, from the command line or from Python. No API key is necessary.
+
+## Terms
+
+The [AniList terms of use](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) say:
+
+- "Free for non-commercial usage." Commercial use below 150 USD of revenue per month needs no permission.
+- "Using the AniList API as a backup or data storage service is strictly prohibited."
+- "**Hoarding** or mass collection of data from the AniList API is strictly prohibited."
+- "Use of the AniList API within competing, non-complementary services of the same nature is prohibited."
+
+The terms have no clause on AI use. Read them before you harvest.
 
 ## Example
 
@@ -44,15 +55,15 @@ anilist_crawl
 
 2. Harvest with `anilist_crawl`. It reads the IDs from 1 to `--max-id` in batches of 500, and returns anime and manga.
 
-   ```bash
-   pyanilist-harvest anilist_crawl --output data --delay 2
-   ```
+```bash
+pyanilist-harvest anilist_crawl --output data --delay 2
+```
 
 3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way, and the harvester then reports success ([issue 3](https://github.com/LeMetadatarr/pyanilist/issues/3)).
 
-   ```bash
-   pyanilist-harvest anilist_anime --type ALL --output data --delay 2
-   ```
+```bash
+pyanilist-harvest anilist_anime --type ALL --output data --delay 2
+```
 
 Both write to `data/anilist_anime.jsonl`, and add no `anilist_id` a second time.
 
@@ -71,7 +82,7 @@ Both write to `data/anilist_anime.jsonl`, and add no `anilist_id` a second time.
 
 | Call | Returns |
 | :--- | :--- |
-| `source.run(output_dir, limit=0)` | The number of rows in the data file |
+| `source.run(output_dir, limit=0)` | The number of rows in the data file. `output_dir` is a `pathlib.Path`, and `limit` is keyword-only |
 | `source.fetch(cursor)` | `(rows, next_cursor)` for one page or batch. `next_cursor` is `None` at the end |
 | `source.initial_cursor()` | `{"type_idx": 0, "page": 1}` for `anilist_anime`, `1` for `anilist_crawl` |
 
@@ -121,7 +132,9 @@ uv pip install --prerelease=allow ".[hf]"
 python -m harvestkit.publish --name anilist_anime --output data --dry-run
 ```
 
-Without `--dry-run`, it uploads a private dataset to `LeData/media-metadata-anilist-anime`. `--repo` sets another repository, and `--public` makes it public. The [AniList terms](https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md) prohibit the use of the API as a data storage service, and limit free use to non-commercial projects and to commercial projects below 150 USD of revenue per month.
+Without `--dry-run`, it uploads a private dataset to `LeData/media-metadata-anilist-anime`. `--repo` sets another repository, and `--public` makes it public. An upload is a copy of AniList data: see [Terms](#terms).
+
+The dataset card that the command uploads states `license: cc0-1.0`. harvestkit writes this value for each source. AniList grants no such licence. Correct the `license` field on the card after the upload, and do not use `--public` before you do.
 
 ---
 [Home](index.md) · [Next →](dataset.md)

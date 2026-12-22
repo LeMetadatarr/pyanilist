@@ -10,16 +10,20 @@ Bulk harvesters for the AniList anime and manga catalogue, on the harvestkit eng
 | `pyanilist/harvest/anilist_crawl.py` | Harvester by ID batch |
 | `pyanilist/harvest/__init__.py` | The `pyanilist-harvest` command |
 | `tests/test_harvest_schemas.py` | Row schema and cursor tests, offline |
-| `docs/check_examples.py` | Runs the examples of the docs on `docs/fixtures/responses.json` |
+| `docs/fixtures/` | Recorded or made-up responses for the examples of the docs |
 
 ## Commands
 
 ```bash
 uv venv
+source .venv/bin/activate
 uv pip install --prerelease=allow -e ".[test]"
 pytest tests/ -q
-python docs/check_examples.py README.md docs/*.md
+git clone https://github.com/LeMetadatarr/.github ../.github  # once
+python ../.github/scripts/check_examples.py
 ```
+
+The examples of the README and `docs/` are checked by the shared checker in [LeMetadatarr/.github](https://github.com/LeMetadatarr/.github). CI calls it in `.github/workflows/docs.yml`. It answers requests from `docs/fixtures/responses.json`.
 
 ## Rules
 
