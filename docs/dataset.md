@@ -24,7 +24,7 @@ print(row["type"], row["format"], row["country_of_origin"], row["start_date"])
 ```
 
 ```text
-ANIME TV JP 1998-04-03
+ANIME TV JP 2001-02-03
 ```
 
 ## Fields
