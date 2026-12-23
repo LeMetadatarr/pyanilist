@@ -1,8 +1,10 @@
 """A failed request never reads as the end of the catalogue or as an empty batch."""
 import json
+import re
 
 import pytest
 import requests
+from harvestkit import run_cli
 
 from pyanilist.harvest.anilist_anime import AniListAnimeSource
 from pyanilist.harvest.anilist_crawl import AniListCrawlSource
@@ -24,9 +26,11 @@ class Session:
     def __init__(self, answer):
         self.answer = answer
         self.sent = []
+        self.queries = []
 
     def post(self, url, json=None, headers=None, timeout=None):
         self.sent.append(json["variables"])
+        self.queries.append(json["query"])
         if len(self.sent) > 200:
             pytest.fail("retries without a limit")  # not an Exception: it ends a retry loop
         return self.answer(json["variables"])
@@ -43,14 +47,6 @@ def down(variables):
     raise requests.ConnectionError("no network")
 
 
-def capped_anime(variables):
-    if variables["type"] == "MANGA":
-        return page([9001], False)
-    if variables["page"] > 100:
-        return reply(400, {"errors": [{"message": "Page depth exceeds maximum"}]})
-    return page([variables["page"]], True)
-
-
 def saved(path, name):
     return json.loads((path / f"{name}_checkpoint.json").read_text())["cursor"]
 
@@ -59,18 +55,149 @@ def rows(path):
     return len((path / "anilist_anime.jsonl").read_text().splitlines())
 
 
-def test_page_cap_ends_the_run_with_a_warning_and_an_open_checkpoint(tmp_path, caplog):
-    src = source(AniListAnimeSource, capped_anime)
-    src.media_types = ["ANIME", "MANGA"]
-    assert src.run(tmp_path) == 101
-    assert "5000" in caplog.text and "anilist_crawl" in caplog.text
-    assert max(v["page"] for v in src._session.sent) == 101
-    assert saved(tmp_path, "anilist_anime")["capped"] == ["ANIME"]
-    src._session.sent.clear()
-    caplog.clear()
-    assert src.run(tmp_path) == 101
-    assert src._session.sent == []
-    assert "anilist_crawl" in caplog.text
+#: the 100 entries that AniList lists, and those past its limit, 60 in one batch
+ANIME = {*range(1, 101), 601, *range(700, 760), 1700}
+
+
+class Stop(BaseException):
+    """The process ends."""
+
+
+def limited(known=ANIME, broken=(), stop=()):
+    """AniList: 100 pages of one entry each, then HTTP 400; any id on request."""
+    def serve(variables):
+        if "ids" in variables:
+            if variables["ids"][0] in stop:
+                raise Stop
+            if variables["ids"][0] in broken:
+                return reply(body={"data": None})
+            found = sorted(known & set(variables["ids"]))
+            at = (variables["page"] - 1) * 50
+            return page(found[at:at + 50], at + 50 < len(found))
+        if "page" not in variables:
+            return page([max(known)], True)  # the highest id
+        if variables["type"] == "MANGA":
+            return page([9001], False)
+        if variables["page"] > 100:
+            return reply(400, {"errors": [{"message": "Page depth exceeds maximum"}]})
+        return page([variables["page"]], True)
+    return serve
+
+
+def anime(answer, *types):
+    src = source(AniListAnimeSource, answer)
+    src.media_types = list(types or ["ANIME"])
+    return src
+
+
+def stored(path, name="anilist_anime.jsonl"):
+    return sorted(json.loads(line)["anilist_id"] for line in (path / name).read_text().splitlines())
+
+
+def state(path):
+    return json.loads((path / "anilist_anime_manifest.json").read_text())["state"]
+
+
+def firsts(src):
+    """The first id of each batch that was asked for."""
+    return [v["ids"][0] for v in src._session.sent if "ids" in v]
+
+
+def test_past_the_page_limit_the_ids_are_read(tmp_path, caplog):
+    src = anime(limited(), "ANIME", "MANGA")
+
+    assert src.run(tmp_path) == len(ANIME) + 1
+
+    assert stored(tmp_path) == sorted(ANIME | {9001})
+    assert saved(tmp_path, "anilist_anime") is None
+    assert state(tmp_path) == "complete"
+    assert firsts(src) == [101, 601, 601, 1101, 1601]  # 601: two pages
+    assert [v for v in src._session.sent if "ids" in v][-1]["ids"][-1] == 1700
+    assert "reading the ids 101 to 1700, in 4 batches or more" in caplog.text
+
+
+def test_the_listing_is_sorted_by_id(tmp_path):
+    """The scan starts after the last listed id, so no lower id may follow it."""
+    src = anime(limited())
+
+    src.run(tmp_path)
+
+    listing = [q for v, q in zip(src._session.sent, src._session.queries)
+               if "ids" not in v and "page" in v]
+    assert len(listing) == 101
+    assert all(re.search(r"media\([^)]*\bsort: ID\)", q) for q in listing)
+
+
+def test_the_highest_id_is_asked_at_each_run(tmp_path):
+    with pytest.raises(Stop):
+        anime(limited(stop=(1101,))).run(tmp_path)
+    later = anime(limited(ANIME | {2300}))
+
+    later.run(tmp_path)
+
+    assert firsts(later) == [1101, 1601, 2101]
+    assert stored(tmp_path) == sorted(ANIME | {2300})
+
+
+def test_a_stopped_scan_goes_on_at_its_batch(tmp_path):
+    with pytest.raises(Stop):
+        anime(limited(stop=(1101,))).run(tmp_path)
+    src = anime(limited())
+
+    src.run(tmp_path)
+
+    assert firsts(src) == [1101, 1601]
+    assert len(src._session.sent) == 3  # the highest id, two batches
+    assert stored(tmp_path) == sorted(ANIME)
+
+
+def test_below_the_page_limit_no_extra_request_is_made(tmp_path):
+    src = anime(lambda v: page([v["page"]], v["page"] < 3))
+
+    assert src.run(tmp_path) == 3
+
+    assert [(v["page"], "ids" in v) for v in src._session.sent] == [
+        (1, False), (2, False), (3, False)]
+
+
+def test_a_refresh_past_the_page_limit_replaces_the_dataset(tmp_path, monkeypatch):
+    anime(limited()).run(tmp_path)
+    fewer = Session(limited(ANIME - {700}))
+    monkeypatch.setattr(AniListAnimeSource, "session", lambda self: fewer)
+
+    run_cli(AniListAnimeSource, ["--output", str(tmp_path), "--delay", "0", "--refresh"])
+
+    assert stored(tmp_path) == sorted(ANIME - {700})
+    assert stored(tmp_path, "anilist_anime.jsonl.kept-1") == sorted(ANIME)
+    assert state(tmp_path) == "complete"
+    assert not (tmp_path / "anilist_anime.refresh").exists()
+
+
+def test_a_failed_batch_is_read_again_and_is_not_an_empty_one(tmp_path, monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    src = anime(limited(broken=(601,)))
+    with pytest.raises(RuntimeError, match="ANIME"):
+        src.run(tmp_path)
+    assert state(tmp_path) == "partial"
+
+    src = anime(limited())
+    assert src.run(tmp_path) == len(ANIME)
+
+    assert firsts(src) == [601, 601, 1101, 1601]
+    assert state(tmp_path) == "complete"
+
+
+def test_a_checkpoint_of_a_cut_type_goes_on(tmp_path):
+    (tmp_path / "anilist_anime.jsonl").write_text(
+        "".join(f'{{"anilist_id": {n}}}\n' for n in range(1, 101)))
+    (tmp_path / "anilist_anime_checkpoint.json").write_text(json.dumps(
+        {"cursor": {"type_idx": 1, "page": 1, "capped": ["ANIME"]}, "total": 100,
+         "dataset": "anilist_anime"}))
+
+    assert anime(limited()).run(tmp_path) == len(ANIME)
+
+    assert stored(tmp_path) == sorted(ANIME)
+    assert state(tmp_path) == "complete"
 
 
 @pytest.mark.parametrize("bad", [
