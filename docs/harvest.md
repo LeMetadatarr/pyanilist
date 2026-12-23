@@ -48,7 +48,7 @@ anilist_crawl
 pyanilist-harvest anilist_crawl --output data --delay 2
 ```
 
-3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way, and the harvester then reports success ([issue 3](https://github.com/LeMetadatarr/pyanilist/issues/3)).
+3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way. If a type has more entries, the harvester ends the type there, gives a warning, and marks the harvest as not complete in the checkpoint. Use `anilist_crawl` to get all entries.
 
 ```bash
 pyanilist-harvest anilist_anime --type ALL --output data --delay 2
@@ -83,7 +83,7 @@ The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
 - A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
-- With harvestkit older than 0.1.3a1, a run after a complete `anilist_anime` run stops with `AttributeError` ([harvestkit issue 4](https://github.com/LeMetadatarr/harvestkit/issues/4)). To start again, delete the checkpoint file.
+- With pyanilist 0.1.2a4 or earlier, a run that reached the 5000 limit wrote a finished checkpoint. To get the other entries, delete `anilist_anime_checkpoint.json`, or use `anilist_crawl`.
 
 ## Timeout, proxy and user agent
 
@@ -106,10 +106,16 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 
 | Condition | `anilist_anime` | `anilist_crawl` |
 | :--- | :--- | :--- |
-| HTTP 429 | Waits for `Retry-After` (60 seconds if absent), then retries | The same |
-| HTTP 400 | Ends the media type | Skips the rest of the batch |
-| Other HTTP error or network error | Retries each 10 seconds, without limit and without a log line ([issue 5](https://github.com/LeMetadatarr/pyanilist/issues/5)) | Skips the rest of the batch ([issue 4](https://github.com/LeMetadatarr/pyanilist/issues/4)) |
-| GraphQL `errors` in the response | Goes to the next media type | Skips the rest of the batch |
+| HTTP 429 | Waits for `Retry-After` (60 seconds if absent), then tries again, without limit | The same |
+| HTTP 400 | Stops at once with `requests.HTTPError` | The same |
+| Other HTTP error or network error | Tries again each 10 seconds, without limit | 4 attempts, after 10, 20 and 30 seconds |
+| Unreadable reply or GraphQL `errors` | 4 attempts | The same |
+
+Each failure goes to the log. Network and HTTP errors, and unreadable replies, have separate attempt counts.
+
+`anilist_anime`: a type that fails after its attempts, or with HTTP 400, does not stop the other types. At the end the run raises `RuntimeError` with the names of the failed types. The next run reads them again from the failed page.
+
+`anilist_crawl`: a batch that fails after its attempts goes into the checkpoint, and the crawl continues. A warning at the end names the failed batches, and the next run fetches them again. After 3 failed batches in a row the crawl stops with the error of the last one. The number 3 is a choice of this harvester: it takes such a row to mean that the service is down.
 
 An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, delete `anilist_crawl_checkpoint.json` and run the crawl again. It starts at ID 1 and adds only the missing rows.
 

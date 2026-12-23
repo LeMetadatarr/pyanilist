@@ -27,14 +27,21 @@ Run it::
 """
 from __future__ import annotations
 
-import time
+import logging
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from harvestkit.checkpoint import dataset_size, default_output_dir, save_checkpoint
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
+
+from pyanilist.harvest.anilist_anime import post_graphql
+
+LOG = logging.getLogger("metadatarr.scrapers")
 
 GRAPHQL_URL = "https://graphql.anilist.co"
 BATCH_SIZE = 500  # ids per request (well above perPage=50 — AniList returns whichever exist)
 DEFAULT_MAX_ID = 200_000
+MAX_FAILED_BATCHES = 3  # so many in a row mean that the service is down
 
 _BATCH_QUERY = """
 query($ids: [Int], $page: Int) {
@@ -90,6 +97,13 @@ class AniListCrawlSource(PaginatedJSONSource):
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
         self.max_id = DEFAULT_MAX_ID
+        self._reset()
+
+    def _reset(self) -> None:
+        self._retry = True  # fetch the failed batches of the checkpoint once
+        self._in_a_row = 0
+        self._stop: Optional[Exception] = None
+        self._open: Optional[Dict[str, Any]] = None  # failed batches at the end
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -136,64 +150,79 @@ class AniListCrawlSource(PaginatedJSONSource):
             "is_adult": m.get("isAdult", False),
         }
 
-    def _fetch_page(self, ids: List[int], page: int) -> "tuple[List[Dict[str, Any]], bool]":
-        """Return (media_list, has_next_page). Retries on 429; gives up (empty,
-        False) on other non-200s or transport errors, matching the original."""
-        headers = {
-            "User-Agent": self.user_agent,
-            "Content-Type": "application/json",
-            "Accept": self.accept,
-        }
-        payload = {"query": _BATCH_QUERY, "variables": {"ids": ids, "page": page}}
-        self.throttle.wait()
-        try:
-            resp = self.session().post(self.base, json=payload, headers=headers,
-                                        timeout=self.timeout)
-        except Exception:
-            return [], False
-        if resp.status_code == 429:
-            retry_after = int(resp.headers.get("Retry-After", 60))
-            time.sleep(retry_after)
-            return self._fetch_page(ids, page)
-        if resp.status_code != 200:
-            return [], False
-        data = resp.json()
-        if data.get("errors"):
-            return [], False
-        page_data = (data.get("data") or {}).get("Page") or {}
-        has_next = (page_data.get("pageInfo") or {}).get("hasNextPage", False)
-        return page_data.get("media") or [], has_next
-
-    def _fetch_batch(self, ids: List[int]) -> List[Dict[str, Any]]:
-        """Fetch all matching media for the given id_in list, paginating if needed."""
-        all_media: List[Dict[str, Any]] = []
+    def _fetch_batch(self, ids: List[int], media: List[Dict[str, Any]]) -> None:
+        """Add the media of *ids* to *media*, page by page."""
         page = 1
         while True:
-            media, has_next = self._fetch_page(ids, page)
-            all_media.extend(media)
-            if not has_next:
+            data = post_graphql(self, _BATCH_QUERY, {"ids": ids, "page": page},
+                                f"IDs {ids[0]}-{ids[-1]} page {page}")
+            media.extend(data["media"])
+            if not data["pageInfo"]["hasNextPage"]:
                 break
             page += 1
-        return all_media
 
-    def fetch(self, cursor: int):
-        chunk_start = int(cursor or 1)
-        if chunk_start > self.max_id:
-            return [], None
+    def _batch(self, start: int, rows: List[Dict[str, Any]]) -> None:
+        """Add the rows of one batch to *rows*, also those before a failed page."""
+        ids = list(range(start, min(start + BATCH_SIZE - 1, self.max_id) + 1))
+        media: List[Dict[str, Any]] = []
+        try:
+            self._fetch_batch(ids, media)
+        finally:
+            rows.extend(row for row in map(self.map_row, media) if row is not None)
 
-        chunk_end = min(chunk_start + BATCH_SIZE - 1, self.max_id)
-        ids = list(range(chunk_start, chunk_end + 1))
+    def fetch(self, cursor):
+        """One batch. The cursor is the next ID, or ``{"next": ..., "failed": [...]}``
+        when batches failed."""
+        if self._stop:
+            raise self._stop
+        if isinstance(cursor, dict):
+            start, failed = cursor["next"], list(cursor["failed"])
+        else:
+            start, failed = int(cursor or 1), []
+        rows: List[Dict[str, Any]] = []
+        if self._retry:
+            self._retry = False
+            old, failed = failed, []
+            for first in old:
+                try:
+                    self._batch(first, rows)
+                except Exception:  # post_graphql logged it
+                    failed.append(first)
 
-        media_list = self._fetch_batch(ids)
+        next_start = None
+        if start is not None and start <= self.max_id:
+            try:
+                self._batch(start, rows)
+                self._in_a_row = 0
+            except Exception as exc:  # post_graphql logged it
+                failed.append(start)
+                self._in_a_row += 1
+                if self._in_a_row >= MAX_FAILED_BATCHES:
+                    self._stop = exc  # raised after the engine wrote these rows
+                    return rows, {"next": start + BATCH_SIZE, "failed": failed}
+            if start + BATCH_SIZE <= self.max_id:
+                next_start = start + BATCH_SIZE
 
-        rows = []
-        for m in media_list:
-            row = self.map_row(m)
-            if row is not None:
-                rows.append(row)
+        if next_start is not None:
+            return rows, {"next": next_start, "failed": failed} if failed else next_start
+        self._open = {"next": None, "failed": failed} if failed else None
+        return rows, None
 
-        next_cursor = chunk_end + 1 if chunk_end < self.max_id else None
-        return rows, next_cursor
+    def run(self, output_dir: Optional[Path] = None, *, limit: int = 0) -> int:
+        """As :meth:`Source.run`, with the failed batches kept in the checkpoint."""
+        out_dir = output_dir or default_output_dir()
+        self._reset()
+        total = super().run(out_dir, limit=limit)
+        if self._stop:
+            raise self._stop
+        if self._open:
+            save_checkpoint(self.name, {"cursor": self._open, "total": total,
+                                        "size": dataset_size(self.dataset_name, out_dir)},
+                            out_dir)
+            LOG.warning("[%s] not complete, failed batches start at IDs: %s. The next "
+                        "run fetches them again.", self.name,
+                        ", ".join(map(str, self._open["failed"])))
+        return total
 
 
 if __name__ == "__main__":
