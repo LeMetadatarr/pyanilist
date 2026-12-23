@@ -27,10 +27,11 @@ Run it::
 """
 from __future__ import annotations
 
-import time
 from typing import Any, Dict, List, Optional
 
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
+
+from pyanilist.harvest.anilist_anime import post_graphql
 
 GRAPHQL_URL = "https://graphql.anilist.co"
 BATCH_SIZE = 500  # ids per request (well above perPage=50 — AniList returns whichever exist)
@@ -136,42 +137,15 @@ class AniListCrawlSource(PaginatedJSONSource):
             "is_adult": m.get("isAdult", False),
         }
 
-    def _fetch_page(self, ids: List[int], page: int) -> "tuple[List[Dict[str, Any]], bool]":
-        """Return (media_list, has_next_page). Retries on 429; gives up (empty,
-        False) on other non-200s or transport errors, matching the original."""
-        headers = {
-            "User-Agent": self.user_agent,
-            "Content-Type": "application/json",
-            "Accept": self.accept,
-        }
-        payload = {"query": _BATCH_QUERY, "variables": {"ids": ids, "page": page}}
-        self.throttle.wait()
-        try:
-            resp = self.session().post(self.base, json=payload, headers=headers,
-                                        timeout=self.timeout)
-        except Exception:
-            return [], False
-        if resp.status_code == 429:
-            retry_after = int(resp.headers.get("Retry-After", 60))
-            time.sleep(retry_after)
-            return self._fetch_page(ids, page)
-        if resp.status_code != 200:
-            return [], False
-        data = resp.json()
-        if data.get("errors"):
-            return [], False
-        page_data = (data.get("data") or {}).get("Page") or {}
-        has_next = (page_data.get("pageInfo") or {}).get("hasNextPage", False)
-        return page_data.get("media") or [], has_next
-
     def _fetch_batch(self, ids: List[int]) -> List[Dict[str, Any]]:
         """Fetch all matching media for the given id_in list, paginating if needed."""
         all_media: List[Dict[str, Any]] = []
         page = 1
         while True:
-            media, has_next = self._fetch_page(ids, page)
-            all_media.extend(media)
-            if not has_next:
+            data = post_graphql(self, _BATCH_QUERY, {"ids": ids, "page": page},
+                                f"IDs {ids[0]}-{ids[-1]} page {page}")
+            all_media.extend(data["media"])
+            if not data["pageInfo"]["hasNextPage"]:
                 break
             page += 1
         return all_media

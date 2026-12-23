@@ -48,7 +48,7 @@ anilist_crawl
 pyanilist-harvest anilist_crawl --output data --delay 2
 ```
 
-3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way, and the harvester then reports success ([issue 3](https://github.com/LeMetadatarr/pyanilist/issues/3)).
+3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way. If a type has more entries, the harvester reads the other types and then stops with a `RuntimeError`. Use `anilist_crawl` to get all entries.
 
 ```bash
 pyanilist-harvest anilist_anime --type ALL --output data --delay 2
@@ -106,10 +106,12 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 
 | Condition | `anilist_anime` | `anilist_crawl` |
 | :--- | :--- | :--- |
-| HTTP 429 | Waits for `Retry-After` (60 seconds if absent), then retries | The same |
-| HTTP 400 | Ends the media type | Skips the rest of the batch |
-| Other HTTP error or network error | Retries each 10 seconds, without limit and without a log line ([issue 5](https://github.com/LeMetadatarr/pyanilist/issues/5)) | Skips the rest of the batch ([issue 4](https://github.com/LeMetadatarr/pyanilist/issues/4)) |
-| GraphQL `errors` in the response | Goes to the next media type | Skips the rest of the batch |
+| HTTP 429 | Waits for `Retry-After` (60 seconds if absent), then tries again, without limit | The same |
+| HTTP 400 | Stops at once with `requests.HTTPError` | The same |
+| Other HTTP error or network error | Tries again each 10 seconds, without limit | 4 attempts, after 10, 20 and 30 seconds |
+| Unreadable reply or GraphQL `errors` | 4 attempts, then stops | The same |
+
+Each failure goes to the log. A stop keeps the checkpoint at the failed page or batch, so the next run tries it again.
 
 An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, delete `anilist_crawl_checkpoint.json` and run the crawl again. It starts at ID 1 and adds only the missing rows.
 

@@ -6,10 +6,11 @@ key required. Covers both ANIME and MANGA media types via ``--type``
 
 AniList pagination is GraphQL page/perPage with a ``pageInfo.hasNextPage``
 end signal, and the engine's shared ``get_json`` is GET-only, so
-:meth:`fetch` posts the query directly and reproduces the original's 429
-(rate-limit, sleep + retry) and 400 (past-last-page, treat as complete)
-handling. The cursor is ``{"type_idx": i, "page": P}``, walking
-``self.media_types`` (set from ``--type`` in :meth:`configure`).
+:func:`post_graphql` posts the query. AniList answers no more than 5000 entries
+of one query and answers HTTP 400 past them. A media type with more entries is
+cut short: the run walks the other types and then raises. The cursor is ``{"type_idx": i, "page": P}``,
+walking ``self.media_types`` (set from ``--type`` in :meth:`configure`), with a
+``"capped"`` list of the types that are cut short.
 
 Run it::
 
@@ -18,13 +19,16 @@ Run it::
 """
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any, Dict, List, Optional
 
+import requests
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 GRAPHQL_URL = "https://graphql.anilist.co"
 PAGE_SIZE = 50  # AniList max is 50 per page
+LOG = logging.getLogger("metadatarr.scrapers")
 
 _QUERY = """
 query ($page: Int, $perPage: Int, $type: MediaType) {
@@ -137,77 +141,93 @@ class AniListAnimeSource(PaginatedJSONSource):
             "is_adult": m.get("isAdult", False),
         }
 
-    def _post(self, page: int, media_type: str) -> Optional[Dict[str, Any]]:
-        """One GraphQL POST, reproducing the original's 429/400 handling.
-
-        Retries in-place (like the original's outer ``while data is None:
-        continue``) on rate-limit or transient HTTP error.
-        """
-        headers = {
-            "User-Agent": self.user_agent,
-            "Content-Type": "application/json",
-            "Accept": self.accept,
-        }
-        payload = {
-            "query": _QUERY,
-            "variables": {"page": page, "perPage": PAGE_SIZE, "type": media_type},
-        }
-        while True:
-            self.throttle.wait()
-            try:
-                resp = self.session().post(self.base, json=payload, headers=headers,
-                                            timeout=self.timeout)
-            except Exception:
-                time.sleep(self.backoff_base)
-                continue
-            if resp.status_code == 429:
-                retry_after = int(resp.headers.get("Retry-After", 60))
-                time.sleep(retry_after)
-                continue
-            if resp.status_code == 400:
-                # Past the last page — catalog for this type is complete.
-                return {"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": []}}}
-            try:
-                resp.raise_for_status()
-            except Exception:
-                time.sleep(self.backoff_base)
-                continue
-            return resp.json()
-
-    def fetch(self, cursor: Dict[str, int]):
+    def fetch(self, cursor: Dict[str, Any]):
         type_idx = int(cursor.get("type_idx", 0))
         page = int(cursor.get("page", 1))
+        capped = list(cursor.get("capped", []))
         if type_idx >= len(self.media_types):
+            if capped:
+                raise RuntimeError(
+                    f"AniList answers no more than 5000 entries of one type: "
+                    f"{', '.join(capped)} is cut short. Use anilist_crawl.")
             return [], None
         media_type = self.media_types[type_idx]
 
-        data = self._post(page, media_type)
-        errors = (data or {}).get("errors")
-        if errors:
-            # Matches the original: a GraphQL error aborts this media type
-            # (like its `break`) and moves on to the next one, if any.
-            next_type_idx = type_idx + 1
-            next_cursor = ({"type_idx": next_type_idx, "page": 1}
-                           if next_type_idx < len(self.media_types) else None)
-            return [], next_cursor
-
-        page_data = (data.get("data") or {}).get("Page") or {}
-        page_info = page_data.get("pageInfo") or {}
-        media_list = page_data.get("media") or []
+        try:
+            page_data = post_graphql(
+                self, _QUERY, {"page": page, "perPage": PAGE_SIZE, "type": media_type},
+                f"{media_type} page {page}", endless=True)
+        except requests.HTTPError as exc:
+            if exc.response.status_code != 400 or "Page depth" not in exc.response.text:
+                raise
+            LOG.warning("[%s] %s is cut short at 5000 entries", self.name, media_type)
+            capped.append(media_type)
+            page_data = {"media": [], "pageInfo": {"hasNextPage": False}}
 
         rows = []
-        for m in media_list:
+        for m in page_data["media"]:
             row = self.map_row(m)
             if row is not None:
                 rows.append(row)
 
-        if page_info.get("hasNextPage"):
+        if page_data["pageInfo"]["hasNextPage"]:
             next_cursor = {"type_idx": type_idx, "page": page + 1}
         else:
             next_type_idx = type_idx + 1
             next_cursor = ({"type_idx": next_type_idx, "page": 1}
-                           if next_type_idx < len(self.media_types) else None)
+                           if next_type_idx < len(self.media_types) or capped else None)
+        if next_cursor and capped:
+            next_cursor["capped"] = capped
         return rows, next_cursor
+
+
+def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
+                 what: str, *, endless: bool = False) -> Dict[str, Any]:
+    """The ``Page`` object that AniList answers for *query*.
+
+    A failed request is tried ``source.max_retries`` times, then its error is
+    raised. With *endless*, a network error or an HTTP error status is tried
+    until it passes. HTTP 429 is always tried until it passes. HTTP 400 is
+    raised at once.
+    """
+    headers = {
+        "User-Agent": source.user_agent,
+        "Content-Type": "application/json",
+        "Accept": source.accept,
+    }
+    payload = {"query": query, "variables": variables}
+    attempt = 0
+    while True:
+        source.throttle.wait()
+        status = None
+        try:
+            resp = source.session().post(source.base, json=payload, headers=headers,
+                                         timeout=source.timeout)
+            status = resp.status_code
+            if status == 429:
+                retry_after = int(resp.headers.get("Retry-After", 60))
+                LOG.warning("[%s] %s: HTTP 429, retrying in %ds", source.name, what,
+                            retry_after)
+                time.sleep(retry_after)
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("errors"):
+                raise RuntimeError(f"AniList GraphQL error at {what}: {data['errors']}")
+            page = data["data"]["Page"]
+            page["media"], page["pageInfo"]["hasNextPage"]  # a reply without them fails
+            return page
+        except Exception as exc:
+            attempt += 1
+            # no reply, or an error status
+            forever = endless and status != 200
+            if status == 400 or (attempt >= source.max_retries and not forever):
+                LOG.error("[%s] %s failed: %s", source.name, what, exc)
+                raise
+            wait = source.backoff_base * (1 if forever else attempt)
+            LOG.warning("[%s] %s: %s (attempt %d), retrying in %.0fs", source.name,
+                        what, exc, attempt, wait)
+            time.sleep(wait)
 
 
 if __name__ == "__main__":
