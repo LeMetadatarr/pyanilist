@@ -24,9 +24,11 @@ class Session:
     def __init__(self, answer):
         self.answer = answer
         self.sent = []
+        self.queries = []
 
     def post(self, url, json=None, headers=None, timeout=None):
         self.sent.append(json["variables"])
+        self.queries.append(json["query"])
         if len(self.sent) > 200:
             pytest.fail("retries without a limit")  # not an Exception: it ends a retry loop
         return self.answer(json["variables"])
@@ -168,3 +170,48 @@ def test_a_failed_second_page_keeps_the_rows_of_the_first(tmp_path):
     assert src.run(tmp_path) == 2
     assert rows(tmp_path) == 2
     assert saved(tmp_path, "anilist_crawl") is None
+
+
+def catalogue(top):
+    """AniList with the ids 1 to *top*; it answers one entry of each batch."""
+    def serve(variables):
+        if "ids" not in variables:
+            return page([top], True)  # the highest id
+        return page([variables["ids"][0]], False)
+    return serve
+
+
+class Stop(BaseException):
+    """The process ends."""
+
+
+def test_without_max_id_the_crawl_ends_at_the_highest_id_of_anilist(tmp_path):
+    src = source(AniListCrawlSource, catalogue(201_200))
+    src.run(tmp_path, limit=2)
+    assert src._session.queries[0].count("sort: ID_DESC") == 1
+    assert src._session.sent[1]["ids"][0] == 1
+
+    src = source(AniListCrawlSource, catalogue(1200))
+    src.run(tmp_path)  # goes on at 1001, and asks the highest id again
+
+    assert [v.get("ids", [None])[0] for v in src._session.sent] == [None, 1001]
+    assert src._session.sent[-1]["ids"][-1] == 1200
+    assert saved(tmp_path, "anilist_crawl") is None
+
+
+def test_a_failed_request_for_the_highest_id_does_not_end_the_crawl(tmp_path):
+    src = source(AniListCrawlSource, lambda v: reply(400))
+
+    with pytest.raises(requests.HTTPError):
+        src.run(tmp_path)
+
+    assert not (tmp_path / "anilist_crawl_checkpoint.json").exists() or "cursor" not in json.loads(
+        (tmp_path / "anilist_crawl_checkpoint.json").read_text())
+
+
+def test_max_id_needs_no_request_for_the_highest_id(tmp_path):
+    src = crawler(catalogue(9999), 700)
+
+    src.run(tmp_path)
+
+    assert [v["ids"][-1] for v in src._session.sent] == [500, 700]
