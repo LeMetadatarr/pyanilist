@@ -4,17 +4,17 @@
   "query": {
    "page": 1,
    "perPage": 50,
-   "type": "ANIME"
+   "type": "ANIME",
+   "ids": [
+    1
+   ]
   },
   "status": 200,
   "body": {
    "data": {
     "Page": {
      "pageInfo": {
-      "hasNextPage": true,
-      "currentPage": 1,
-      "lastPage": 100,
-      "total": 5000
+      "hasNextPage": false
      },
      "media": [
       {
@@ -67,6 +67,27 @@
        "popularity": 100,
        "favourites": 5,
        "isAdult": false
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "url": "https://graphql.anilist.co",
+  "query": {
+   "type": "ANIME"
+  },
+  "status": 200,
+  "body": {
+   "data": {
+    "Page": {
+     "pageInfo": {
+      "hasNextPage": true
+     },
+     "media": [
+      {
+       "id": 1
       }
      ]
     }
