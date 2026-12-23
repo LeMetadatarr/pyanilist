@@ -156,3 +156,15 @@ def test_no_retries_still_means_one_attempt(answer):
     src.max_retries = 0
     assert src.fetch(1)[1] == {"next": 501, "failed": [1]}
     assert len(src._session.sent) == 1
+
+
+def test_a_failed_second_page_keeps_the_rows_of_the_first(tmp_path):
+    broken = [True]
+    src = crawler(lambda v: reply(500) if broken and v["page"] == 2
+                  else page([v["page"]], v["page"] == 1), 500)
+    assert src.run(tmp_path) == 1
+    assert saved(tmp_path, "anilist_crawl") == {"next": None, "failed": [1]}
+    broken.clear()
+    assert src.run(tmp_path) == 2
+    assert rows(tmp_path) == 2
+    assert saved(tmp_path, "anilist_crawl") is None
