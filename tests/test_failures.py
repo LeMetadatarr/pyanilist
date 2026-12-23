@@ -152,7 +152,7 @@ def test_network_failures_and_unreadable_replies_are_counted_apart(monkeypatch):
 
 @pytest.mark.parametrize("answer", [reply(500), reply(body={"data": None})])
 def test_no_retries_still_means_one_attempt(answer):
-    src = crawler(lambda v: answer, 500)
+    src = crawler(lambda v: answer, 1000)
     src.max_retries = 0
-    assert src.fetch(1)[1] == {"next": None, "failed": [1]}
+    assert src.fetch(1)[1] == {"next": 501, "failed": [1]}
     assert len(src._session.sent) == 1

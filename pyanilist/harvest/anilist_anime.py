@@ -172,21 +172,20 @@ class AniListAnimeSource(PaginatedJSONSource):
                         and exc.response.status_code == 400
                         and "Page depth" in exc.response.text):
                     capped.append(media_type)
-                    done.append(media_type)
                 else:
                     failed[media_type] = page
                 more = False
             else:
                 rows = [row for row in map(self.map_row, data["media"]) if row is not None]
                 more = data["pageInfo"]["hasNextPage"]
-                if not more:
-                    done.append(media_type)
+                if not more and (failed or capped):
+                    done.append(media_type)  # a later run skips it
             if more:
                 page += 1
             else:
                 type_idx += 1
                 while (type_idx < len(self.media_types)
-                       and self.media_types[type_idx] in done):
+                       and self.media_types[type_idx] in done + capped):
                     type_idx += 1
                 page = (failed.pop(self.media_types[type_idx], 1)
                         if type_idx < len(self.media_types) else 1)
