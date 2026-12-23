@@ -31,7 +31,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from harvestkit.checkpoint import dataset_size, default_output_dir, save_checkpoint
+from harvestkit.checkpoint import (dataset_size, default_output_dir,
+                                   load_checkpoint, save_checkpoint)
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 from pyanilist.harvest.anilist_anime import post_graphql
@@ -89,6 +90,7 @@ class AniListCrawlSource(PaginatedJSONSource):
     # anime the primary scraper already captured.
     dataset_name = "anilist_anime"
     id_field = "anilist_id"
+    row_options = ("max_id",)
     default_delay = 0.7
 
     base = GRAPHQL_URL
@@ -206,17 +208,36 @@ class AniListCrawlSource(PaginatedJSONSource):
         if next_start is not None:
             return rows, {"next": next_start, "failed": failed} if failed else next_start
         self._open = {"next": None, "failed": failed} if failed else None
+        # the engine records them with the end: no stop leaves "complete"
+        for first in failed:
+            self.item_failed(first)
         return rows, None
+
+    def _reopen(self, out_dir: Path) -> None:
+        """Make the failed batches of the checkpoint the work of this run."""
+        ckpt = load_checkpoint(self.name, out_dir)
+        lost = ckpt.get("failed")
+        if not lost:
+            return
+        if ckpt.get("cursor") is None:  # a stop before run() wrote the open batches
+            ckpt["cursor"] = {"next": None, "failed": [int(n) for n in lost["ids"]]}
+            if lost["count"] > len(lost["ids"]):  # batches the engine did not keep
+                save_checkpoint(self.name, ckpt, out_dir)
+                return
+        del ckpt["failed"]  # fetch() reports those that fail again
+        save_checkpoint(self.name, ckpt, out_dir)
 
     def run(self, output_dir: Optional[Path] = None, *, limit: int = 0) -> int:
         """As :meth:`Source.run`, with the failed batches kept in the checkpoint."""
         out_dir = output_dir or default_output_dir()
         self._reset()
+        self._reopen(out_dir)
         total = super().run(out_dir, limit=limit)
         if self._stop:
             raise self._stop
         if self._open:
-            save_checkpoint(self.name, {"cursor": self._open, "total": total,
+            save_checkpoint(self.name, {**load_checkpoint(self.name, out_dir),
+                                        "cursor": self._open, "total": total,
                                         "size": dataset_size(self.dataset_name, out_dir)},
                             out_dir)
             LOG.warning("[%s] not complete, failed batches start at IDs: %s. The next "

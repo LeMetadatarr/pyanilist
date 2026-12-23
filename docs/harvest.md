@@ -83,6 +83,7 @@ The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
 - A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
+- `--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `anilist_anime.jsonl.kept-1`, or the next free number, with a warning. The exception is a dataset of `anilist_crawl` alone with the same `--max-id`: an entry that AniList removed is dropped and no old file stays. For a folder of harvestkit 0.1.4a1, or one with a failed part, the first `--refresh` can add the old rows to the new file and keep no copy, as the [run page of harvestkit](https://github.com/LeMetadatarr/harvestkit/blob/dev/docs/run.md) says.
 - With pyanilist 0.1.2a4 or earlier, a run that reached the 5000 limit wrote a finished checkpoint. To get the other entries, delete `anilist_anime_checkpoint.json`, or use `anilist_crawl`.
 
 ## Timeout, proxy and user agent

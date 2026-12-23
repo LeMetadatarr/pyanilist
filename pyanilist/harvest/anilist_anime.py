@@ -27,7 +27,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
-from harvestkit.checkpoint import dataset_size, default_output_dir, save_checkpoint
+from harvestkit.checkpoint import (dataset_size, default_output_dir,
+                                   load_checkpoint, save_checkpoint)
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 GRAPHQL_URL = "https://graphql.anilist.co"
@@ -195,17 +196,31 @@ class AniListAnimeSource(PaginatedJSONSource):
         if type_idx < len(self.media_types):
             return rows, state
         self._open = state if left else None
+        # the engine records them with the end: no stop leaves "complete"
+        for media_type in (*failed, *capped):
+            self.item_failed(media_type)
         return rows, None
+
+    def _reopen(self, out_dir: Path) -> None:
+        """Take up the failed types of the checkpoint."""
+        ckpt = load_checkpoint(self.name, out_dir)
+        if not ckpt.pop("failed", None):  # fetch() reports those that fail again
+            return
+        if ckpt.get("cursor") is None:  # a stop before run() wrote the open types
+            ckpt.pop("cursor", None)  # walk again: known entries are not added twice
+        save_checkpoint(self.name, ckpt, out_dir)
 
     def run(self, output_dir: Optional[Path] = None, *, limit: int = 0) -> int:
         """As :meth:`Source.run`. A harvest with a type that is cut short or
         failed keeps an open checkpoint; a failed type then raises."""
         out_dir = output_dir or default_output_dir()
         self._retry, self._open = True, None
+        self._reopen(out_dir)
         total = super().run(out_dir, limit=limit)
         if not self._open:
             return total
-        save_checkpoint(self.name, {"cursor": self._open, "total": total,
+        save_checkpoint(self.name, {**load_checkpoint(self.name, out_dir),
+                                    "cursor": self._open, "total": total,
                                     "size": dataset_size(self.name, out_dir)}, out_dir)
         if self._open.get("capped"):
             LOG.warning("[%s] not complete: AniList answers no more than 5000 entries "
