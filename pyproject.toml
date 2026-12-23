@@ -24,7 +24,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 dependencies = [
-    "harvestkit>=0.1.4a1",
+    "harvestkit>=0.3.3a1",
     "requests>=2.25",
     "beautifulsoup4>=4.10",
 ]
