@@ -51,44 +51,46 @@ def capped_anime(variables):
     return page([variables["page"]], True)
 
 
-def test_page_cap_is_an_error_and_the_other_type_is_read(tmp_path):
+def saved(path, name):
+    return json.loads((path / f"{name}_checkpoint.json").read_text())["cursor"]
+
+
+def rows(path):
+    return len((path / "anilist_anime.jsonl").read_text().splitlines())
+
+
+def test_page_cap_ends_the_run_with_a_warning_and_an_open_checkpoint(tmp_path, caplog):
     src = source(AniListAnimeSource, capped_anime)
     src.media_types = ["ANIME", "MANGA"]
-    with pytest.raises(RuntimeError, match="5000 entries of one type: ANIME is cut short"):
-        src.run(tmp_path)
-    assert len((tmp_path / "anilist_anime.jsonl").read_text().splitlines()) == 101
+    assert src.run(tmp_path) == 101
+    assert "5000" in caplog.text and "anilist_crawl" in caplog.text
     assert max(v["page"] for v in src._session.sent) == 101
-    saved = json.loads((tmp_path / "anilist_anime_checkpoint.json").read_text())
-    assert saved["cursor"] == {"type_idx": 2, "page": 1, "capped": ["ANIME"]}
-    with pytest.raises(RuntimeError, match="ANIME is cut short"):
-        src.run(tmp_path)
+    assert saved(tmp_path, "anilist_anime")["capped"] == ["ANIME"]
+    src._session.sent.clear()
+    caplog.clear()
+    assert src.run(tmp_path) == 101
+    assert src._session.sent == []
+    assert "anilist_crawl" in caplog.text
 
 
-def test_http_400_is_an_error_without_a_retry():
-    src = source(AniListAnimeSource, lambda v: reply(400))
-    with pytest.raises(requests.HTTPError):
-        src.fetch(src.initial_cursor())
-    assert len(src._session.sent) == 1
-
-
-BAD_REPLIES = [
-    (lambda v: reply(body={"errors": [{"message": "x"}]}), RuntimeError),
-    (lambda v: reply(body={"data": None}), TypeError),
-]
-NO_ANSWER = [(down, requests.ConnectionError), (lambda v: reply(500), requests.HTTPError)]
-
-
-@pytest.mark.parametrize("cls, answer, error", [
-    *[(AniListAnimeSource, a, e) for a, e in BAD_REPLIES],
-    *[(AniListCrawlSource, a, e) for a, e in BAD_REPLIES + NO_ANSWER],
+@pytest.mark.parametrize("bad", [
+    reply(400), reply(body={"errors": [{"message": "x"}]}), reply(body={"data": None}),
 ])
-def test_lasting_failure_stops_after_max_retries(cls, answer, error, monkeypatch, caplog):
+def test_a_failed_type_does_not_cost_the_other_type(bad, tmp_path, monkeypatch):
     monkeypatch.setattr("time.sleep", lambda s: None)
-    src = source(cls, answer)
-    with pytest.raises(error):
-        src.fetch(src.initial_cursor())
-    assert len(src._session.sent) == 4
-    assert "attempt 3" in caplog.text
+    broken = [True]
+    src = source(AniListAnimeSource, lambda v: bad if broken and v["type"] == "ANIME"
+                 else page([1 if v["type"] == "ANIME" else 2], False))
+    src.media_types = ["ANIME", "MANGA"]
+    with pytest.raises(RuntimeError, match="ANIME"):
+        src.run(tmp_path)
+    assert rows(tmp_path) == 1
+    assert saved(tmp_path, "anilist_anime")["failed"] == {"ANIME": 1}
+    broken.clear()
+    src._session.sent.clear()
+    assert src.run(tmp_path) == 2
+    assert [v["type"] for v in src._session.sent] == ["ANIME"]
+    assert saved(tmp_path, "anilist_anime") is None
 
 
 @pytest.mark.parametrize("status", [429, 500])
@@ -98,26 +100,59 @@ def test_anime_waits_as_long_as_the_service_fails_and_logs_it(status, monkeypatc
     replies = [reply(status)] * 9 + [page([1], False)]
     src = source(AniListAnimeSource, lambda v: replies.pop(0))
     src.backoff_base = 10
-    rows, cursor = src.fetch(src.initial_cursor())
-    assert [r["anilist_id"] for r in rows] == [1] and cursor is None
+    found, cursor = src.fetch(src.initial_cursor())
+    assert [r["anilist_id"] for r in found] == [1] and cursor is None
     assert [w for w in waits if w >= 10] == [60 if status == 429 else 10] * 9
     assert str(status) in caplog.text
 
 
-def test_crawl_continues_at_the_failed_batch(tmp_path):
-    broken = True
-
-    def answer(variables):
+def batches(*broken, answer=None):
+    """A crawl service that fails the batches that start at an ID in *broken*."""
+    def serve(variables):
         first = variables["ids"][0]
-        if first == 501 and broken:
-            return reply(500)
-        return page([first], False)
+        return (answer or reply(500)) if first in broken else page([first], False)
+    return serve
 
-    src = source(AniListCrawlSource, answer)
-    src.max_id = 600
+
+def crawler(serve, max_id):
+    src = source(AniListCrawlSource, serve)
+    src.max_id = max_id
+    return src
+
+
+def test_a_failed_batch_is_named_and_fetched_again(tmp_path, caplog):
+    src = crawler(batches(501), 1500)
+    assert src.run(tmp_path) == 2
+    assert "501" in caplog.text
+    assert saved(tmp_path, "anilist_crawl") == {"next": None, "failed": [501]}
+    src._session = Session(batches())
+    assert src.run(tmp_path) == 3
+    assert [v["ids"][0] for v in src._session.sent] == [501]
+    assert saved(tmp_path, "anilist_crawl") is None
+
+
+def test_three_failed_batches_in_a_row_stop_the_crawl(tmp_path):
+    src = crawler(batches(501, 1001, 1501, 2001), 5000)
     with pytest.raises(requests.HTTPError):
         src.run(tmp_path)
-    saved = json.loads((tmp_path / "anilist_crawl_checkpoint.json").read_text())
-    assert saved["cursor"] == 501
-    broken = False
-    assert src.run(tmp_path) == 2
+    assert rows(tmp_path) == 1
+    assert saved(tmp_path, "anilist_crawl") == {"next": 2001, "failed": [501, 1001, 1501]}
+
+
+def test_a_good_batch_ends_the_row_of_failures(tmp_path):
+    assert crawler(batches(1, 501, 1501, 2001), 3000).run(tmp_path) == 2
+
+
+def test_network_failures_and_unreadable_replies_are_counted_apart(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    replies = [reply(500)] * 3 + [reply(body={"data": None})] * 3 + [page([1], False)]
+    src = crawler(lambda v: replies.pop(0), 500)
+    assert [r["anilist_id"] for r in src.fetch(1)[0]] == [1]
+
+
+@pytest.mark.parametrize("answer", [reply(500), reply(body={"data": None})])
+def test_no_retries_still_means_one_attempt(answer):
+    src = crawler(lambda v: answer, 500)
+    src.max_retries = 0
+    assert src.fetch(1)[1] == {"next": None, "failed": [1]}
+    assert len(src._session.sent) == 1
