@@ -22,6 +22,7 @@ def harvest(monkeypatch, module, source, folder, *args, known=(1, 2, 3, 501), fa
         return {"media": [{"id": n} for n in ids], "pageInfo": {"hasNextPage": False}}
 
     monkeypatch.setattr(module, "post_graphql", reply)
+    monkeypatch.setattr(anilist_anime, "post_graphql", reply)  # reads the batches
     run_cli(source, ["--output", str(folder), "--delay", "0", *args])
 
 

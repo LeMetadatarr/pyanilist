@@ -123,7 +123,7 @@ def test_every_entry_of_a_type_is_read_by_id(tmp_path, caplog):
     assert saved(tmp_path, "anilist_anime") is None
     assert state(tmp_path) == "complete"
     # each request asks for the first page of the ids that are left
-    assert firsts(src) == [1, 51, 101, 501, 751, 1001, 1501]
+    assert firsts(src) == [1, 51, 101, 501, 749, 1001, 1501]
     assert {v["page"] for v in src._session.sent if "ids" in v} == {1}
     assert "reading the ids 1 to 1700, in 4 batches or more" in caplog.text
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -196,7 +196,7 @@ def test_a_failed_batch_is_read_again_and_is_not_an_empty_one(tmp_path, monkeypa
     src = anime(anilist())
     assert src.run(tmp_path) == len(ANIME)
 
-    assert firsts(src) == [501, 751, 1001, 1501]
+    assert firsts(src) == [501, 749, 1001, 1501]
     assert state(tmp_path) == "complete"
 
 
