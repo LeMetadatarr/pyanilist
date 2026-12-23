@@ -40,7 +40,7 @@ print(cursor)
 
 ```text
 Example Title 2001-02-03 ['Example Studio']
-{'type_idx': 0, 'page': 2}
+{'type_idx': 0, 'page': 2, 'after': 999999001}
 ```
 
 ## Documentation
