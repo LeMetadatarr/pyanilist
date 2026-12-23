@@ -62,7 +62,7 @@ Both harvesters ask AniList for entries by id, 500 ids at a time, up to the high
 
 One harvest takes at least one request for each 500 ids, and about one for each 50 entries where the ids are full. With a highest id of about 220,000, that is at least 440 requests for each harvester and each `--type`: 15 minutes or more at 30 requests a minute. A log line gives the range of ids, the number of batches and the time. A run that stops goes on at its batch.
 
-`anilist_crawl` also reads the dataset: when AniList names a highest id below one that the file has, the crawl warns and reads up to the id of the file.
+The two harvesters also read the dataset: when AniList names a highest id below one that the file has, the harvester warns and reads up to the id of the file. `anilist_anime` compares the ids of each type by itself.
 
 ## Options
 
@@ -92,7 +92,7 @@ The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
 - Without `--refresh`, a run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
 - `--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `anilist_anime.jsonl.kept-1`, or the next free number, with a warning. The exception is a dataset of `anilist_crawl` alone with the same `--max-id`: an entry that AniList removed is dropped and no old file stays. For a folder of harvestkit 0.1.4a1, or one with a failed part, the first `--refresh` can add the old rows to the new file and keep no copy, as the [run page of harvestkit](https://github.com/LeMetadatarr/harvestkit/blob/dev/docs/run.md) says.
-- An unfinished `anilist_anime` checkpoint of an older pyanilist starts its type again at id 1, and adds no entry a second time. With pyanilist 0.1.2a4 or earlier, such a run wrote a finished checkpoint: delete `anilist_anime_checkpoint.json`, or run with `--refresh`.
+- An unfinished `anilist_anime` checkpoint of pyanilist 1.0.1a1 or earlier starts its type again at id 1, and adds no entry a second time. A checkpoint of 1.0.2a1 or 1.0.3a1 goes on after its last id. With pyanilist 0.1.2a4 or earlier, such a run wrote a finished checkpoint: delete `anilist_anime_checkpoint.json`, or run with `--refresh`.
 
 ## Timeout, proxy and user agent
 
@@ -109,7 +109,7 @@ source.session().proxies.update({"https": "http://127.0.0.1:3128"})
 
 ## Rate limit
 
-AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/rate-limiting.md) to 90 requests per minute, and to 30 while the API is in a degraded state. The response header `X-RateLimit-Limit` gives the value that applies. Without `--delay`, the harvester waits 2 seconds before its first request, and then the time that the header gives: 2 seconds at 30, and 0.7 seconds at 90. `--delay` sets a fixed time.
+AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/rate-limiting.md) to 90 requests per minute, and to 30 while the API is in a degraded state. The response header `X-RateLimit-Limit` gives the value that applies. Without `--delay`, the harvester keeps 2 seconds between requests until the header names a limit, and then the time that the header gives: 2 seconds at 30, and 0.7 seconds at 90. The time is never less than 0.5 seconds. `--delay` sets a fixed time.
 
 ## Errors
 

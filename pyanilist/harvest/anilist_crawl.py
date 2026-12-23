@@ -27,7 +27,6 @@ Run it::
 """
 from __future__ import annotations
 
-import json
 import logging
 import math
 from pathlib import Path
@@ -37,7 +36,7 @@ from harvestkit.checkpoint import (dataset_size, default_output_dir,
                                    load_checkpoint, save_checkpoint)
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
-from pyanilist.harvest.anilist_anime import of_ids, post_graphql
+from pyanilist.harvest.anilist_anime import highest_stored, of_ids, post_graphql
 
 LOG = logging.getLogger("metadatarr.scrapers")
 
@@ -172,7 +171,7 @@ class AniListCrawlSource(PaginatedJSONSource):
             return self.max_id
         data = post_graphql(self, _TOP_QUERY, {}, "highest id")
         end = data["media"][0]["id"]
-        stored = self._highest_stored()
+        stored = highest_stored(self._output_dir)
         if stored > end:  # a wrong answer would drop the rows past it
             LOG.warning("[%s] AniList names %d as its highest id, and the dataset has "
                         "%d: reading up to %d", self.name, end, stored, stored)
@@ -182,20 +181,6 @@ class AniListCrawlSource(PaginatedJSONSource):
                  "more at 30 requests a minute", self.name, start, end, batches,
                  math.ceil(batches / 30))
         return end
-
-    def _highest_stored(self) -> int:
-        """The highest id of the dataset, also of the one that a refresh replaces."""
-        folder = self._output_dir
-        if folder is None:
-            return 0
-        if folder.name == f"{self.dataset_name}.refresh":
-            folder = folder.parent
-        path = folder / f"{self.dataset_name}.jsonl"
-        if not path.exists():
-            return 0
-        with path.open(encoding="utf-8") as lines:
-            return max((json.loads(line)["anilist_id"] for line in lines if line.strip()),
-                       default=0)
 
     def _batch(self, start: int, rows: List[Dict[str, Any]]) -> None:
         """Add the rows of one batch to *rows*, also those before a failed page."""

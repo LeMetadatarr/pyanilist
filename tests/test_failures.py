@@ -264,6 +264,76 @@ def test_a_resumed_crawl_does_not_trust_a_lower_highest_id(tmp_path):
     assert stored(tmp_path) == sorted(ANIME)
 
 
+@pytest.mark.parametrize("cls", [AniListAnimeSource, AniListCrawlSource])
+@pytest.mark.parametrize("limit, expected", [
+    ("0", 2.0), ("-5", 2.0), ("abc", 2.0), ("90.0", 2.0), ("90, 90", 2.0), ("100000", 0.5),
+])
+def test_a_limit_that_is_no_usable_number_costs_no_reply(cls, limit, expected):
+    src = cls()
+    src.backoff_base = 0
+    src.throttle.wait = lambda: None
+    src._session = Session(anilist(limit=limit))
+
+    rows_of_the_batch, _ = src.fetch(src.initial_cursor())
+
+    assert rows_of_the_batch
+    assert src.throttle.min_delay == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("cls", [AniListAnimeSource, AniListCrawlSource])
+def test_an_empty_answer_that_names_a_next_page_ends_the_batch(cls, tmp_path, caplog):
+    src = source(cls, lambda v: reply(body=body([1], True)) if "ids" not in v
+                 else reply(body=body([], True)))
+
+    assert src.run(tmp_path) == 0
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+ODD_ROWS = ('{"anilist_id": 1700, "type": "ANIME"}\n'
+            '{"anilist_id": 17\n'
+            '{"type": "ANIME"}\n'
+            '{"anilist_id": null}\n'
+            '{"anilist_id": "9999"}\n'
+            '[1]\n')
+
+
+def test_an_odd_row_of_the_dataset_does_not_stop_the_crawl(tmp_path):
+    (tmp_path / "anilist_anime.jsonl").write_text(ODD_ROWS)
+    src = source(AniListCrawlSource, lambda v: reply(body=body([120], True))
+                 if "ids" not in v else anilist()(v))
+
+    src.run(tmp_path)
+
+    written = (tmp_path / "anilist_anime.jsonl").read_text()
+    assert '"anilist_id": 601,' in written
+    assert max(v["ids"][-1] for v in src._session.sent if "ids" in v) == 1700
+
+
+def test_a_refresh_of_a_type_does_not_trust_a_highest_id_below_the_dataset(
+        tmp_path, monkeypatch, caplog):
+    serve = anilist()
+
+    def typed(variables):
+        answer = serve(variables)
+        data = answer.json()
+        for media in data["data"]["Page"]["media"]:
+            media["type"] = "ANIME"
+        return reply(body=data)
+
+    anime(typed).run(tmp_path)
+    # an id of the other type says nothing about the highest anime id
+    with (tmp_path / "anilist_anime.jsonl").open("a") as lines:
+        lines.write('{"anilist_id": 9001, "type": "MANGA"}\n')
+    session = Session(lambda v: reply(body=body([120], True)) if "ids" not in v else typed(v))
+    monkeypatch.setattr(AniListAnimeSource, "session", lambda self: session)
+
+    run_cli(AniListAnimeSource, ["--output", str(tmp_path), "--delay", "0", "--refresh"])
+
+    # 9001 is the row that the refresh did not collect, and so keeps
+    assert stored(tmp_path) == sorted(ANIME) + [9001]
+    assert "AniList names 120 as its highest ANIME id, and the dataset has 1700" in caplog.text
+
+
 @pytest.mark.parametrize("bad", [
     reply(400), reply(body={"errors": [{"message": "x"}]}), reply(body={"data": None}),
 ])

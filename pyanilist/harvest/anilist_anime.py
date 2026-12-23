@@ -20,6 +20,7 @@ Run it::
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -34,6 +35,7 @@ from harvestkit.engine import PaginatedJSONSource, register, run_cli
 GRAPHQL_URL = "https://graphql.anilist.co"
 PAGE_SIZE = 50  # AniList max is 50 per page
 BATCH_SIZE = 500  # ids of one batch
+MIN_DELAY = 0.5  # seconds, whatever limit the header names
 LOG = logging.getLogger("metadatarr.scrapers")
 
 _QUERY = """
@@ -115,6 +117,7 @@ class AniListAnimeSource(PaginatedJSONSource):
         self._retry = True  # try the failed types of the checkpoint once
         self._open: Optional[Dict[str, Any]] = None  # an unfinished end of a walk
         self._tops: Dict[str, int] = {}  # the highest id of a type, asked each run
+        self._output_dir: Optional[Path] = None  # set by the engine
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -166,7 +169,13 @@ class AniListAnimeSource(PaginatedJSONSource):
         if media_type not in self._tops:
             data = post_graphql(self, _TOP_QUERY, {"type": media_type},
                                 f"highest {media_type} id", endless=True)
-            top = self._tops[media_type] = data["media"][0]["id"]
+            top = data["media"][0]["id"]
+            stored = highest_stored(self._output_dir, media_type)
+            if stored > top:  # a wrong answer would drop the rows past it
+                LOG.warning("[%s] AniList names %d as its highest %s id, and the dataset has "
+                            "%d: reading up to %d", self.name, top, media_type, stored, stored)
+                top = stored
+            self._tops[media_type] = top
             batches = max(math.ceil((top - after) / BATCH_SIZE), 0)
             LOG.info("[%s] %s: reading the ids %d to %d, in %d batches or more, about "
                      "%d minutes or more at 30 requests a minute", self.name, media_type,
@@ -258,6 +267,28 @@ def _after(failed: Any) -> int:
     return failed["after"] if isinstance(failed, dict) else 0
 
 
+def highest_stored(folder: Optional[Path], media_type: Optional[str] = None) -> int:
+    """The highest id of the ``anilist_anime`` dataset in *folder*, also of the one
+    that a refresh replaces. A row without a numeric id does not count."""
+    if folder is None:
+        return 0
+    if folder.name == "anilist_anime.refresh":
+        folder = folder.parent
+    path = folder / "anilist_anime.jsonl"
+    highest = 0
+    if path.exists():
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                    ident = row["anilist_id"]
+                    if isinstance(ident, int) and media_type in (None, row.get("type")):
+                        highest = max(highest, ident)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return highest
+
+
 def of_ids(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
            ids: List[int], media: List[Dict[str, Any]], what: str, *,
            endless: bool = False) -> None:
@@ -271,7 +302,7 @@ def of_ids(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
         data = post_graphql(source, query, {**variables, "page": 1, "ids": ids},
                             f"{what} IDs {ids[0]}-{ids[-1]}", endless=endless)
         media += data["media"]
-        if not data["pageInfo"]["hasNextPage"]:
+        if not data["media"] or not data["pageInfo"]["hasNextPage"]:
             return
         ids = [n for n in ids if n > data["media"][-1]["id"]]
 
@@ -299,9 +330,9 @@ def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, A
             resp = source.session().post(source.base, json=payload, headers=headers,
                                          timeout=source.timeout)
             status = resp.status_code
-            limit = resp.headers.get("X-RateLimit-Limit")
-            if source.follows_limit and limit:
-                source.throttle.min_delay = 60 / int(limit)
+            limit = resp.headers.get("X-RateLimit-Limit", "")
+            if source.follows_limit and limit.isdecimal() and int(limit) > 0:
+                source.throttle.min_delay = max(60 / int(limit), MIN_DELAY)
             if status == 429:
                 retry_after = int(resp.headers.get("Retry-After", 60))
                 LOG.warning("[%s] %s: HTTP 429, retrying in %ds", source.name, what,
