@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.1a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/1.0.0a1...1.0.1a1)
+
+**Merged pull requests:**
+
+- fix: name the options that select rows [\#12](https://github.com/LeMetadatarr/pyanilist/pull/12) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.0a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.0a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/0.1.2a4...1.0.0a1)
