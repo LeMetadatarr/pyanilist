@@ -48,7 +48,7 @@ anilist_crawl
 pyanilist-harvest anilist_crawl --output data --delay 2
 ```
 
-3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way. If a type has more entries, the harvester reads the other types and then stops with a `RuntimeError`. Use `anilist_crawl` to get all entries.
+3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way. If a type has more entries, the harvester ends the type there, gives a warning, and marks the harvest as not complete in the checkpoint. Use `anilist_crawl` to get all entries.
 
 ```bash
 pyanilist-harvest anilist_anime --type ALL --output data --delay 2
@@ -109,9 +109,13 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 | HTTP 429 | Waits for `Retry-After` (60 seconds if absent), then tries again, without limit | The same |
 | HTTP 400 | Stops at once with `requests.HTTPError` | The same |
 | Other HTTP error or network error | Tries again each 10 seconds, without limit | 4 attempts, after 10, 20 and 30 seconds |
-| Unreadable reply or GraphQL `errors` | 4 attempts, then stops | The same |
+| Unreadable reply or GraphQL `errors` | 4 attempts | The same |
 
-Each failure goes to the log. A stop keeps the checkpoint at the failed page or batch, so the next run tries it again.
+Each failure goes to the log. Network and HTTP errors, and unreadable replies, have separate attempt counts.
+
+`anilist_anime`: a type that fails after its attempts, or with HTTP 400, does not stop the other types. At the end the run raises `RuntimeError` with the names of the failed types. The next run reads them again from the failed page.
+
+`anilist_crawl`: a batch that fails after its attempts goes into the checkpoint, and the crawl continues. A warning at the end names the failed batches, and the next run fetches them again. After 3 failed batches in a row the crawl stops with the error of the last one. The number 3 is a choice of this harvester: it takes such a row to mean that the service is down.
 
 An unknown harvester name gives exit code 2. To fill the gaps that a complete crawl leaves, delete `anilist_crawl_checkpoint.json` and run the crawl again. It starts at ID 1 and adds only the missing rows.
 

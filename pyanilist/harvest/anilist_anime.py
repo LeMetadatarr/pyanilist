@@ -8,9 +8,11 @@ AniList pagination is GraphQL page/perPage with a ``pageInfo.hasNextPage``
 end signal, and the engine's shared ``get_json`` is GET-only, so
 :func:`post_graphql` posts the query. AniList answers no more than 5000 entries
 of one query and answers HTTP 400 past them. A media type with more entries is
-cut short: the run walks the other types and then raises. The cursor is ``{"type_idx": i, "page": P}``,
-walking ``self.media_types`` (set from ``--type`` in :meth:`configure`), with a
-``"capped"`` list of the types that are cut short.
+cut short: the run walks the other types, warns, and keeps its checkpoint open.
+A type that fails does not stop the others, and the run raises at its end. The
+cursor is ``{"type_idx": i, "page": P}``, walking ``self.media_types`` (set from
+``--type`` in :meth:`configure`), with the types that are ``"done"``,
+``"failed"`` (and their page) or ``"capped"``.
 
 Run it::
 
@@ -21,9 +23,11 @@ from __future__ import annotations
 
 import logging
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
+from harvestkit.checkpoint import dataset_size, default_output_dir, save_checkpoint
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 GRAPHQL_URL = "https://graphql.anilist.co"
@@ -95,6 +99,8 @@ class AniListAnimeSource(PaginatedJSONSource):
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
         self.media_types: List[str] = ["ANIME"]
+        self._retry = True  # try the failed types of the checkpoint once
+        self._open: Optional[Dict[str, Any]] = None  # an unfinished end of a walk
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -142,53 +148,84 @@ class AniListAnimeSource(PaginatedJSONSource):
         }
 
     def fetch(self, cursor: Dict[str, Any]):
+        retry, self._retry = self._retry, False
         type_idx = int(cursor.get("type_idx", 0))
         page = int(cursor.get("page", 1))
+        done = list(cursor.get("done", []))
+        failed = dict(cursor.get("failed", {}))
         capped = list(cursor.get("capped", []))
-        if type_idx >= len(self.media_types):
-            if capped:
-                raise RuntimeError(
-                    f"AniList answers no more than 5000 entries of one type: "
-                    f"{', '.join(capped)} is cut short. Use anilist_crawl.")
-            return [], None
-        media_type = self.media_types[type_idx]
+        if retry and failed and type_idx >= len(self.media_types):
+            type_idx = next((i for i, t in enumerate(self.media_types) if t in failed),
+                            type_idx)
+            if type_idx < len(self.media_types):
+                page = failed.pop(self.media_types[type_idx])
 
-        try:
-            page_data = post_graphql(
-                self, _QUERY, {"page": page, "perPage": PAGE_SIZE, "type": media_type},
-                f"{media_type} page {page}", endless=True)
-        except requests.HTTPError as exc:
-            if exc.response.status_code != 400 or "Page depth" not in exc.response.text:
-                raise
-            LOG.warning("[%s] %s is cut short at 5000 entries", self.name, media_type)
-            capped.append(media_type)
-            page_data = {"media": [], "pageInfo": {"hasNextPage": False}}
+        rows: List[Dict[str, Any]] = []
+        if type_idx < len(self.media_types):
+            media_type = self.media_types[type_idx]
+            try:
+                data = post_graphql(
+                    self, _QUERY, {"page": page, "perPage": PAGE_SIZE, "type": media_type},
+                    f"{media_type} page {page}", endless=True)
+            except Exception as exc:  # post_graphql gave up on this type
+                if (isinstance(exc, requests.HTTPError)
+                        and exc.response.status_code == 400
+                        and "Page depth" in exc.response.text):
+                    capped.append(media_type)
+                    done.append(media_type)
+                else:
+                    failed[media_type] = page
+                more = False
+            else:
+                rows = [row for row in map(self.map_row, data["media"]) if row is not None]
+                more = data["pageInfo"]["hasNextPage"]
+                if not more:
+                    done.append(media_type)
+            if more:
+                page += 1
+            else:
+                type_idx += 1
+                while (type_idx < len(self.media_types)
+                       and self.media_types[type_idx] in done):
+                    type_idx += 1
+                page = (failed.pop(self.media_types[type_idx], 1)
+                        if type_idx < len(self.media_types) else 1)
 
-        rows = []
-        for m in page_data["media"]:
-            row = self.map_row(m)
-            if row is not None:
-                rows.append(row)
+        left = {key: value for key, value in (("failed", failed), ("capped", capped)) if value}
+        state = {"type_idx": type_idx, "page": page, **({"done": done} if done else {}), **left}
+        if type_idx < len(self.media_types):
+            return rows, state
+        self._open = state if left else None
+        return rows, None
 
-        if page_data["pageInfo"]["hasNextPage"]:
-            next_cursor = {"type_idx": type_idx, "page": page + 1}
-        else:
-            next_type_idx = type_idx + 1
-            next_cursor = ({"type_idx": next_type_idx, "page": 1}
-                           if next_type_idx < len(self.media_types) or capped else None)
-        if next_cursor and capped:
-            next_cursor["capped"] = capped
-        return rows, next_cursor
+    def run(self, output_dir: Optional[Path] = None, *, limit: int = 0) -> int:
+        """As :meth:`Source.run`. A harvest with a type that is cut short or
+        failed keeps an open checkpoint; a failed type then raises."""
+        out_dir = output_dir or default_output_dir()
+        self._retry, self._open = True, None
+        total = super().run(out_dir, limit=limit)
+        if not self._open:
+            return total
+        save_checkpoint(self.name, {"cursor": self._open, "total": total,
+                                    "size": dataset_size(self.name, out_dir)}, out_dir)
+        if self._open.get("capped"):
+            LOG.warning("[%s] not complete: AniList answers no more than 5000 entries "
+                        "of one type, so %s is cut short. Use anilist_crawl.",
+                        self.name, ", ".join(self._open["capped"]))
+        if self._open.get("failed"):
+            raise RuntimeError(f"AniList failed for {', '.join(self._open['failed'])}; "
+                               "the next run tries again")
+        return total
 
 
 def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
                  what: str, *, endless: bool = False) -> Dict[str, Any]:
     """The ``Page`` object that AniList answers for *query*.
 
-    A failed request is tried ``source.max_retries`` times, then its error is
-    raised. With *endless*, a network error or an HTTP error status is tried
-    until it passes. HTTP 429 is always tried until it passes. HTTP 400 is
-    raised at once.
+    A network or HTTP error and an unreadable reply are counted apart. Each
+    has ``source.max_retries`` attempts, and at least one. With *endless*, a
+    network or HTTP error is tried until it passes. HTTP 429 is always tried
+    until it passes. HTTP 400 is raised at once.
     """
     headers = {
         "User-Agent": source.user_agent,
@@ -196,7 +233,7 @@ def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, A
         "Accept": source.accept,
     }
     payload = {"query": query, "variables": variables}
-    attempt = 0
+    no_answer = unreadable = 0
     while True:
         source.throttle.wait()
         status = None
@@ -218,9 +255,12 @@ def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, A
             page["media"], page["pageInfo"]["hasNextPage"]  # a reply without them fails
             return page
         except Exception as exc:
-            attempt += 1
-            # no reply, or an error status
-            forever = endless and status != 200
+            if status == 200:
+                unreadable += 1
+                attempt, forever = unreadable, False
+            else:
+                no_answer += 1
+                attempt, forever = no_answer, endless
             if status == 400 or (attempt >= source.max_retries and not forever):
                 LOG.error("[%s] %s failed: %s", source.name, what, exc)
                 raise
