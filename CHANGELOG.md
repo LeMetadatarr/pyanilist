@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.0.3a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.3a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/1.0.2a1...1.0.3a1)
+
+**Merged pull requests:**
+
+- fix: crawl up to the highest id that AniList has [\#15](https://github.com/LeMetadatarr/pyanilist/pull/15) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [1.0.2a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.2a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/1.0.1a1...1.0.2a1)
+
+**Merged pull requests:**
+
+- fix: read past the 5000 entries that AniList lists [\#14](https://github.com/LeMetadatarr/pyanilist/pull/14) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [1.0.1a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.1a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/1.0.0a1...1.0.1a1)
