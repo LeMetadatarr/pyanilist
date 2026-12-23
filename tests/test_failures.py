@@ -4,6 +4,7 @@ import re
 
 import pytest
 import requests
+from harvestkit import run_cli
 
 from pyanilist.harvest.anilist_anime import AniListAnimeSource
 from pyanilist.harvest.anilist_crawl import AniListCrawlSource
@@ -159,10 +160,12 @@ def test_below_the_page_limit_no_extra_request_is_made(tmp_path):
         (1, False), (2, False), (3, False)]
 
 
-def test_a_refresh_past_the_page_limit_replaces_the_dataset(tmp_path):
+def test_a_refresh_past_the_page_limit_replaces_the_dataset(tmp_path, monkeypatch):
     anime(limited()).run(tmp_path)
+    fewer = Session(limited(ANIME - {700}))
+    monkeypatch.setattr(AniListAnimeSource, "session", lambda self: fewer)
 
-    anime(limited(ANIME - {700})).run(tmp_path, refresh=True)
+    run_cli(AniListAnimeSource, ["--output", str(tmp_path), "--delay", "0", "--refresh"])
 
     assert stored(tmp_path) == sorted(ANIME - {700})
     assert stored(tmp_path, "anilist_anime.jsonl.kept-1") == sorted(ANIME)

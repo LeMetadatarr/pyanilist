@@ -91,7 +91,7 @@ def test_anilist_fetch_advances_page_then_type(monkeypatch):
 
     rows, cursor = src.fetch({"type_idx": 0, "page": 1})
     assert len(rows) == 1
-    assert cursor == {"type_idx": 0, "page": 2}
+    assert cursor == {"type_idx": 0, "page": 2, "after": 1}
 
     rows, cursor = src.fetch(cursor)
     assert len(rows) == 1
