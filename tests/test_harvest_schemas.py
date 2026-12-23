@@ -60,7 +60,7 @@ def test_anilist_map_row_schema():
     }
 
 
-def test_anilist_fetch_advances_page_then_type(monkeypatch):
+def test_anilist_fetch_advances_batch_then_type(monkeypatch):
     src = AniListAnimeSource()
     src.media_types = ["ANIME", "MANGA"]
 
@@ -78,24 +78,20 @@ def test_anilist_fetch_advances_page_then_type(monkeypatch):
 
     class FakeSession:
         def post(self, url, json=None, headers=None, timeout=None):
-            page = json["variables"]["page"]
-            mtype = json["variables"]["type"]
-            if mtype == "ANIME" and page == 1:
-                return FakeResp({"data": {"Page": {"pageInfo": {"hasNextPage": True}, "media": [{"id": 1}]}}})
-            if mtype == "ANIME" and page == 2:
-                return FakeResp({"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": [{"id": 2}]}}})
-            return FakeResp({"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": []}}})
+            ids = json["variables"].get("ids")
+            media = [{"id": 600}] if ids is None else [{"id": ids[0]}]
+            return FakeResp({"data": {"Page": {"pageInfo": {"hasNextPage": False}, "media": media}}})
 
     src._session = FakeSession()
     src.throttle.wait = lambda: None
 
-    rows, cursor = src.fetch({"type_idx": 0, "page": 1})
+    rows, cursor = src.fetch(src.initial_cursor())
     assert len(rows) == 1
-    assert cursor == {"type_idx": 0, "page": 2, "after": 1}
+    assert cursor == {"type_idx": 0, "after": 500}
 
     rows, cursor = src.fetch(cursor)
     assert len(rows) == 1
-    assert cursor == {"type_idx": 1, "page": 1}
+    assert cursor == {"type_idx": 1}
 
 
 # ---------------------------------------------------------------------------
