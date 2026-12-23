@@ -150,22 +150,25 @@ class AniListCrawlSource(PaginatedJSONSource):
             "is_adult": m.get("isAdult", False),
         }
 
-    def _fetch_batch(self, ids: List[int]) -> List[Dict[str, Any]]:
-        """Fetch all matching media for the given id_in list, paginating if needed."""
-        all_media: List[Dict[str, Any]] = []
+    def _fetch_batch(self, ids: List[int], media: List[Dict[str, Any]]) -> None:
+        """Add the media of *ids* to *media*, page by page."""
         page = 1
         while True:
             data = post_graphql(self, _BATCH_QUERY, {"ids": ids, "page": page},
                                 f"IDs {ids[0]}-{ids[-1]} page {page}")
-            all_media.extend(data["media"])
+            media.extend(data["media"])
             if not data["pageInfo"]["hasNextPage"]:
                 break
             page += 1
-        return all_media
 
-    def _batch(self, start: int) -> List[Dict[str, Any]]:
+    def _batch(self, start: int, rows: List[Dict[str, Any]]) -> None:
+        """Add the rows of one batch to *rows*, also those before a failed page."""
         ids = list(range(start, min(start + BATCH_SIZE - 1, self.max_id) + 1))
-        return [row for row in map(self.map_row, self._fetch_batch(ids)) if row is not None]
+        media: List[Dict[str, Any]] = []
+        try:
+            self._fetch_batch(ids, media)
+        finally:
+            rows.extend(row for row in map(self.map_row, media) if row is not None)
 
     def fetch(self, cursor):
         """One batch. The cursor is the next ID, or ``{"next": ..., "failed": [...]}``
@@ -182,14 +185,14 @@ class AniListCrawlSource(PaginatedJSONSource):
             old, failed = failed, []
             for first in old:
                 try:
-                    rows += self._batch(first)
+                    self._batch(first, rows)
                 except Exception:  # post_graphql logged it
                     failed.append(first)
 
         next_start = None
         if start is not None and start <= self.max_id:
             try:
-                rows += self._batch(start)
+                self._batch(start, rows)
                 self._in_a_row = 0
             except Exception as exc:  # post_graphql logged it
                 failed.append(start)

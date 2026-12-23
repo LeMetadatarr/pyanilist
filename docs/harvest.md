@@ -83,7 +83,7 @@ The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
 - A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
-- With harvestkit older than 0.1.3a1, a run after a complete `anilist_anime` run stops with `AttributeError` ([harvestkit issue 4](https://github.com/LeMetadatarr/harvestkit/issues/4)). To start again, delete the checkpoint file.
+- With pyanilist 0.1.2a4 or earlier, a run that reached the 5000 limit wrote a finished checkpoint. To get the other entries, delete `anilist_anime_checkpoint.json`, or use `anilist_crawl`.
 
 ## Timeout, proxy and user agent
 
