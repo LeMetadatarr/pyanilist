@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0a1](https://github.com/LeMetadatarr/pyanilist/tree/1.0.0a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/0.1.2a4...1.0.0a1)
+
+**Breaking changes:**
+
+- fix!: keep an AniList harvest going past one failed type or batch [\#11](https://github.com/LeMetadatarr/pyanilist/pull/11) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.2a4](https://github.com/LeMetadatarr/pyanilist/tree/0.1.2a4) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyanilist/compare/0.1.2a3...0.1.2a4)
