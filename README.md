@@ -35,12 +35,10 @@ from pyanilist.harvest.anilist_anime import AniListAnimeSource
 source = AniListAnimeSource()
 rows, cursor = source.fetch(source.initial_cursor())
 print(rows[0]["title_romaji"], rows[0]["start_date"], rows[0]["studios"])
-print(cursor)
 ```
 
 ```text
 Example Title 2001-02-03 ['Example Studio']
-{'type_idx': 0, 'page': 2, 'after': 999999001}
 ```
 
 ## Documentation

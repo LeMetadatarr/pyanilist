@@ -36,7 +36,7 @@ from harvestkit.checkpoint import (dataset_size, default_output_dir,
                                    load_checkpoint, save_checkpoint)
 from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
-from pyanilist.harvest.anilist_anime import post_graphql
+from pyanilist.harvest.anilist_anime import highest_stored, of_ids, post_graphql
 
 LOG = logging.getLogger("metadatarr.scrapers")
 
@@ -101,13 +101,14 @@ class AniListCrawlSource(PaginatedJSONSource):
     dataset_name = "anilist_anime"
     id_field = "anilist_id"
     row_options = ("max_id",)
-    default_delay = 0.7
+    default_delay = 2.0  # 30 requests a minute, until AniList names its limit
 
     base = GRAPHQL_URL
     accept = "application/json"
 
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
+        self.follows_limit = delay is None
         self.max_id: Optional[int] = None  # None: the highest id of AniList
         self._reset()
 
@@ -117,6 +118,7 @@ class AniListCrawlSource(PaginatedJSONSource):
         self._stop: Optional[Exception] = None
         self._open: Optional[Dict[str, Any]] = None  # failed batches at the end
         self._end: Optional[int] = None  # the last id of this run
+        self._output_dir: Optional[Path] = None  # set by the engine
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -163,23 +165,17 @@ class AniListCrawlSource(PaginatedJSONSource):
             "is_adult": m.get("isAdult", False),
         }
 
-    def _fetch_batch(self, ids: List[int], media: List[Dict[str, Any]]) -> None:
-        """Add the media of *ids* to *media*, page by page."""
-        page = 1
-        while True:
-            data = post_graphql(self, _BATCH_QUERY, {"ids": ids, "page": page},
-                                f"IDs {ids[0]}-{ids[-1]} page {page}")
-            media.extend(data["media"])
-            if not data["pageInfo"]["hasNextPage"]:
-                break
-            page += 1
-
     def _last_id(self, start: int) -> int:
         """``max_id``, or else the highest id that AniList has."""
         if self.max_id is not None:
             return self.max_id
         data = post_graphql(self, _TOP_QUERY, {}, "highest id")
         end = data["media"][0]["id"]
+        stored = highest_stored(self._output_dir)
+        if stored > end:  # a wrong answer would drop the rows past it
+            LOG.warning("[%s] AniList names %d as its highest id, and the dataset has "
+                        "%d: reading up to %d", self.name, end, stored, stored)
+            end = stored
         batches = max(math.ceil((end - start + 1) / BATCH_SIZE), 0)
         LOG.info("[%s] reading the ids %d to %d, in %d batches, about %d minutes or "
                  "more at 30 requests a minute", self.name, start, end, batches,
@@ -191,7 +187,7 @@ class AniListCrawlSource(PaginatedJSONSource):
         ids = list(range(start, min(start + BATCH_SIZE - 1, self._end) + 1))
         media: List[Dict[str, Any]] = []
         try:
-            self._fetch_batch(ids, media)
+            of_ids(self, _BATCH_QUERY, {}, ids, media, "crawl")
         finally:
             rows.extend(row for row in map(self.map_row, media) if row is not None)
 

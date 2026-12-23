@@ -15,14 +15,14 @@ def harvest(monkeypatch, module, source, folder, *args, known=(1, 2, 3, 501), fa
     def reply(_, query, variables, *__, **___):
         if variables.get("type") in fail or variables.get("ids", [None])[0] in fail:
             raise RuntimeError("no reply")
+        # the manga of anilist_anime have ids of their own
+        here = [n + 1000 for n in known] if variables.get("type") == "MANGA" else list(known)
         ids = variables.get("ids")
-        if ids is None:  # anilist_anime: the manga have ids of their own
-            ids = known if variables["type"] == "ANIME" else [n + 1000 for n in known]
-        else:
-            ids = [n for n in ids if n in known]
+        ids = [max(here)] if ids is None else [n for n in ids if n in here]
         return {"media": [{"id": n} for n in ids], "pageInfo": {"hasNextPage": False}}
 
     monkeypatch.setattr(module, "post_graphql", reply)
+    monkeypatch.setattr(anilist_anime, "post_graphql", reply)  # reads the batches
     run_cli(source, ["--output", str(folder), "--delay", "0", *args])
 
 

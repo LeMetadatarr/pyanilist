@@ -4,16 +4,14 @@ Paginates the full AniList catalog via their public GraphQL endpoint. No API
 key required. Covers both ANIME and MANGA media types via ``--type``
 (default ``ANIME``; ``ALL`` walks both, one after the other).
 
-AniList pagination is GraphQL page/perPage with a ``pageInfo.hasNextPage``
-end signal, and the engine's shared ``get_json`` is GET-only, so
-:func:`post_graphql` posts the query. AniList lists no more than 5000 entries
-of one query and answers HTTP 400 past them. The harvester then asks the
-entries of that type by id: the ids after the last one listed, in batches, up
-to the highest id that AniList has. A type that fails does not stop the others,
-and the run raises at its end. The cursor is ``{"type_idx": i, "page": P}``,
-walking ``self.media_types`` (set from ``--type`` in :meth:`configure`), with
-``"after"``, the last id read, ``"scan"`` while the ids are asked, and the types
-that are ``"done"`` or ``"failed"`` (and their position).
+The engine's shared ``get_json`` is GET-only, so :func:`post_graphql` posts the
+query. Each type is read by id: from 1 to the highest id that AniList has for
+it, :data:`BATCH_SIZE` ids at a time (:func:`of_ids`). A listing by page would
+stop at 5000 entries, and would skip an entry when one before it is removed.
+A type that fails does not stop the others, and the run raises at its end. The
+cursor is ``{"type_idx": i, "after": id}``, walking ``self.media_types`` (set
+from ``--type`` in :meth:`configure`), with the types that are ``"done"`` or
+``"failed"`` (and the id to go on after).
 
 Run it::
 
@@ -22,6 +20,7 @@ Run it::
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import time
@@ -35,8 +34,8 @@ from harvestkit.engine import PaginatedJSONSource, register, run_cli
 
 GRAPHQL_URL = "https://graphql.anilist.co"
 PAGE_SIZE = 50  # AniList max is 50 per page
-BATCH_SIZE = 500  # ids of one batch, at most 10 pages
-PAGE_LIMIT = 100  # AniList answers HTTP 400 past this page
+BATCH_SIZE = 500  # ids of one batch
+MIN_DELAY = 0.5  # seconds, whatever limit the header names
 LOG = logging.getLogger("metadatarr.scrapers")
 
 _QUERY = """
@@ -106,17 +105,19 @@ def _date_str(d: Optional[Dict]) -> Optional[str]:
 class AniListAnimeSource(PaginatedJSONSource):
     name = "anilist_anime"
     id_field = "anilist_id"
-    default_delay = 0.7
+    default_delay = 2.0  # 30 requests a minute, until AniList names its limit
 
     base = GRAPHQL_URL
     accept = "application/json"
 
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
+        self.follows_limit = delay is None
         self.media_types: List[str] = ["ANIME"]
         self._retry = True  # try the failed types of the checkpoint once
         self._open: Optional[Dict[str, Any]] = None  # an unfinished end of a walk
         self._tops: Dict[str, int] = {}  # the highest id of a type, asked each run
+        self._output_dir: Optional[Path] = None  # set by the engine
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
@@ -127,7 +128,7 @@ class AniListAnimeSource(PaginatedJSONSource):
         self.media_types = ["ANIME", "MANGA"] if mtype == "ALL" else [mtype]
 
     def initial_cursor(self) -> Dict[str, int]:
-        return {"type_idx": 0, "page": 1}
+        return {"type_idx": 0}
 
     def map_row(self, m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         title = m.get("title") or {}
@@ -168,46 +169,35 @@ class AniListAnimeSource(PaginatedJSONSource):
         if media_type not in self._tops:
             data = post_graphql(self, _TOP_QUERY, {"type": media_type},
                                 f"highest {media_type} id", endless=True)
-            top = self._tops[media_type] = data["media"][0]["id"]
+            top = data["media"][0]["id"]
+            stored = highest_stored(self._output_dir, media_type)
+            if stored > top:  # a wrong answer would drop the rows past it
+                LOG.warning("[%s] AniList names %d as its highest %s id, and the dataset has "
+                            "%d: reading up to %d", self.name, top, media_type, stored, stored)
+                top = stored
+            self._tops[media_type] = top
             batches = max(math.ceil((top - after) / BATCH_SIZE), 0)
-            LOG.warning("[%s] AniList lists no more than 5000 entries of one type: "
-                        "reading the ids %d to %d, in %d batches or more, about %d "
-                        "minutes or more at 30 requests a minute", self.name,
-                        after + 1, top, batches, math.ceil(batches / 30))
+            LOG.info("[%s] %s: reading the ids %d to %d, in %d batches or more, about "
+                     "%d minutes or more at 30 requests a minute", self.name, media_type,
+                     after + 1, top, batches, math.ceil(batches / 30))
         return self._tops[media_type]
-
-    def _of_ids(self, media_type: str, ids: List[int]) -> List[Dict[str, Any]]:
-        """All entries of *media_type* among *ids*."""
-        media: List[Dict[str, Any]] = []
-        page = 1
-        while True:
-            data = post_graphql(
-                self, _QUERY, {"page": page, "perPage": PAGE_SIZE, "type": media_type,
-                               "ids": ids},
-                f"{media_type} ids {ids[0]}-{ids[-1]} page {page}", endless=True)
-            media += data["media"]
-            if not data["pageInfo"]["hasNextPage"]:
-                return media
-            page += 1
 
     def fetch(self, cursor: Dict[str, Any]):
         retry, self._retry = self._retry, False
         type_idx = int(cursor.get("type_idx", 0))
-        page = int(cursor.get("page", 1))
         after = int(cursor.get("after", 0))
-        scan = bool(cursor.get("scan"))
         done = list(cursor.get("done", []))
         failed = dict(cursor.get("failed", {}))
-        if cursor.get("capped"):  # pyanilist 1.0.1a1 and older stopped at the limit
+        if cursor.get("capped"):  # pyanilist 1.0.1a1 and older stopped at 5000 entries
             if type_idx < len(self.media_types):
-                failed[self.media_types[type_idx]] = page
+                failed[self.media_types[type_idx]] = after
                 type_idx = len(self.media_types)
-            failed.update(dict.fromkeys(cursor["capped"], PAGE_LIMIT + 1))
+            failed.update(dict.fromkeys(cursor["capped"], 0))
         if retry and failed and type_idx >= len(self.media_types):
             type_idx = next((i for i, t in enumerate(self.media_types) if t in failed),
                             type_idx)
             if type_idx < len(self.media_types):
-                page, after, scan = _position(failed.pop(self.media_types[type_idx]))
+                after = _after(failed.pop(self.media_types[type_idx]))
 
         rows: List[Dict[str, Any]] = []
         if type_idx < len(self.media_types):
@@ -215,32 +205,14 @@ class AniListAnimeSource(PaginatedJSONSource):
             media: List[Dict[str, Any]] = []
             more = True
             try:
-                if scan:
-                    top = self._top(media_type, after)
-                    ids = list(range(after + 1, min(after + BATCH_SIZE, top) + 1))
-                    if ids:
-                        media = self._of_ids(media_type, ids)
-                        after = ids[-1]
-                    more = after < top
-                else:
-                    try:
-                        data = post_graphql(
-                            self, _QUERY,
-                            {"page": page, "perPage": PAGE_SIZE, "type": media_type},
-                            f"{media_type} page {page}", endless=True)
-                    except requests.HTTPError as exc:
-                        if not (exc.response.status_code == 400
-                                and "Page depth" in exc.response.text):
-                            raise
-                        self._top(media_type, after)
-                        scan = True
-                    else:
-                        media, more = data["media"], data["pageInfo"]["hasNextPage"]
-                        after = max([after, *(m["id"] for m in media)])
-                        page += 1
+                top = self._top(media_type, after)
+                ids = list(range(after + 1, min(after + BATCH_SIZE, top) + 1))
+                of_ids(self, _QUERY, {"perPage": PAGE_SIZE, "type": media_type}, ids,
+                       media, media_type, endless=True)
+                after += len(ids)
+                more = after < top
             except Exception:  # post_graphql gave up on this type
-                failed[media_type] = ({"page": page, "after": after, "scan": scan}
-                                      if after else page)
+                failed[media_type] = {"after": after}
                 more = False
             rows = [row for row in map(self.map_row, media) if row is not None]
             if not more:
@@ -250,13 +222,11 @@ class AniListAnimeSource(PaginatedJSONSource):
                 while (type_idx < len(self.media_types)
                        and self.media_types[type_idx] in done):
                     type_idx += 1
-                page, after, scan = _position(
-                    failed.pop(self.media_types[type_idx], 1)
-                    if type_idx < len(self.media_types) else 1)
+                after = (_after(failed.pop(self.media_types[type_idx], 0))
+                         if type_idx < len(self.media_types) else 0)
 
         left = {"failed": failed} if failed else {}
-        state = {"type_idx": type_idx, "page": page,
-                 **({"after": after} if after else {}), **({"scan": True} if scan else {}),
+        state = {"type_idx": type_idx, **({"after": after} if after else {}),
                  **({"done": done} if done else {}), **left}
         if type_idx < len(self.media_types):
             return rows, state
@@ -291,11 +261,50 @@ class AniListAnimeSource(PaginatedJSONSource):
                            "the next run tries again")
 
 
-def _position(failed: Any):
-    """``(page, after, scan)`` of a failed type; a page number is a listing."""
-    if isinstance(failed, dict):
-        return failed["page"], failed["after"], failed["scan"]
-    return failed, 0, False
+def _after(failed: Any) -> int:
+    """The id to go on after. A page number is a listing of an older version,
+    which is read again from the start."""
+    return failed["after"] if isinstance(failed, dict) else 0
+
+
+def highest_stored(folder: Optional[Path], media_type: Optional[str] = None) -> int:
+    """The highest id of the ``anilist_anime`` dataset in *folder*, also of the one
+    that a refresh replaces. A row without a numeric id does not count."""
+    if folder is None:
+        return 0
+    if folder.name == "anilist_anime.refresh":
+        folder = folder.parent
+    path = folder / "anilist_anime.jsonl"
+    highest = 0
+    if path.exists():
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                    ident = row["anilist_id"]
+                    if isinstance(ident, int) and media_type in (None, row.get("type")):
+                        highest = max(highest, ident)
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return highest
+
+
+def of_ids(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
+           ids: List[int], media: List[Dict[str, Any]], what: str, *,
+           endless: bool = False) -> None:
+    """Add to *media* the entries among *ids*.
+
+    Each request asks for the first page of the ids after the last answer, so
+    that an entry that AniList removes between two requests moves no other one
+    out of the answers.
+    """
+    while ids:
+        data = post_graphql(source, query, {**variables, "page": 1, "ids": ids},
+                            f"{what} IDs {ids[0]}-{ids[-1]}", endless=endless)
+        media += data["media"]
+        if not data["media"] or not data["pageInfo"]["hasNextPage"]:
+            return
+        ids = [n for n in ids if n > data["media"][-1]["id"]]
 
 
 def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, Any],
@@ -321,6 +330,9 @@ def post_graphql(source: PaginatedJSONSource, query: str, variables: Dict[str, A
             resp = source.session().post(source.base, json=payload, headers=headers,
                                          timeout=source.timeout)
             status = resp.status_code
+            limit = resp.headers.get("X-RateLimit-Limit", "")
+            if source.follows_limit and limit.isdecimal() and int(limit) > 0:
+                source.throttle.min_delay = max(60 / int(limit), MIN_DELAY)
             if status == 429:
                 retry_after = int(resp.headers.get("Retry-After", 60))
                 LOG.warning("[%s] %s: HTTP 429, retrying in %ds", source.name, what,

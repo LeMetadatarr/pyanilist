@@ -42,38 +42,34 @@ anilist_anime
 anilist_crawl
 ```
 
-2. Harvest with `anilist_crawl`. It reads the IDs from 1 to the highest ID on AniList, in batches of 500, and returns anime and manga. It asks AniList for that ID at each run. With `--max-id`, it ends there and does not ask. A highest ID of about 220,000 gives about 440 batches. Each batch is one request, and one more for each further 50 entries. A complete harvest fetches nothing more: use `--refresh` to read the IDs that AniList added.
+2. Harvest with `anilist_crawl`. It reads the IDs from 1 to the highest ID on AniList, 500 at a time, and returns anime and manga. With `--max-id`, it ends there. A complete harvest fetches nothing more: use `--refresh` to read the IDs that AniList added.
 
 ```bash
-pyanilist-harvest anilist_crawl --output data --delay 2
+pyanilist-harvest anilist_crawl --output data
 ```
 
-3. As an alternative, harvest by media type with `anilist_anime`. AniList lists no more than 5000 entries of one type. Past them, the harvester asks the entries of that type by id, and reads all of them, see [Past 5000 entries](#past-5000-entries).
+3. As an alternative, harvest one media type or both with `anilist_anime`.
 
 ```bash
-pyanilist-harvest anilist_anime --type ALL --output data --delay 2
+pyanilist-harvest anilist_anime --type ALL --output data
 ```
 
 Both write to `data/anilist_anime.jsonl`, and add no `anilist_id` a second time.
 
-## Past 5000 entries
+## How it reads
 
-The listing is sorted by id. When AniList refuses a page past the 5000th entry, the harvester asks AniList for the highest id of the type. It then asks the ids after the last listed one, 500 to a batch, up to that id. A warning gives the range of ids, the number of batches and the time at 30 requests a minute. Each batch is logged.
+Both harvesters ask AniList for entries by id, 500 ids at a time, up to the highest id that AniList has. They ask for that id at each run. AniList answers 50 entries to a request. When more are left, the next request asks for the ids after the last answer. So an entry that AniList removes during the harvest moves no other entry out of the answers. A listing by page is not used: it can skip such a neighbour, and AniList ends it at 5000 entries.
 
-The requests for one type that is larger than 5000 entries are:
+One harvest takes at least one request for each 500 ids, and about one for each 50 entries where the ids are full. With a highest id of about 220,000, that is at least 440 requests for each harvester and each `--type`: 15 minutes or more at 30 requests a minute. A log line gives the range of ids, the number of batches and the time. A run that stops goes on at its batch.
 
-- 101 requests for the listing, and one for the highest id.
-- One request for each batch of 500 ids. With a highest id of about 220,000, that is about 440 batches.
-- One more request for each further 50 entries of a batch.
-
-So such a type takes at least 500 requests, and more as it has more entries: 20 minutes or more at 30 requests a minute. A type with 5000 entries or fewer takes only the requests of the listing. A run that stops goes on at its batch. A batch that fails stops the type, and the next run asks it again.
+The two harvesters also read the dataset: when AniList names a highest id below one that the file has, the harvester warns and reads up to the id of the file. `anilist_anime` compares the ids of each type by itself.
 
 ## Options
 
 | Option | Default | Effect |
 | :--- | :--- | :--- |
 | `--output DIR` | `~/.cache/metadatarr/scrapers` | Directory of the data file and the checkpoint |
-| `--delay SECONDS` | `0.7` | Minimum time between requests |
+| `--delay SECONDS` | `2`, then the limit that AniList names | Minimum time between requests |
 | `--limit N` | `0` (no limit) | Stop after the page that brings the file to `N` rows |
 | `-v` | off | Debug log |
 | `--type` | `ANIME` | `anilist_anime` only: `ANIME`, `MANGA` or `ALL` |
@@ -85,7 +81,7 @@ So such a type takes at least 500 requests, and more as it has more entries: 20 
 | :--- | :--- |
 | `source.run(output_dir, limit=0)` | The number of rows in the data file. `output_dir` is a `pathlib.Path`, and `limit` is keyword-only |
 | `source.fetch(cursor)` | `(rows, next_cursor)` for one page or batch. `next_cursor` is `None` at the end |
-| `source.initial_cursor()` | `{"type_idx": 0, "page": 1}` for `anilist_anime`, `1` for `anilist_crawl` |
+| `source.initial_cursor()` | `{"type_idx": 0}` for `anilist_anime`, `1` for `anilist_crawl` |
 
 Set `source.max_id` on the crawl, or `source.media_types` (for example `["MANGA"]`) on `anilist_anime`.
 
@@ -96,7 +92,7 @@ The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
 - Without `--refresh`, a run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
 - `--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `anilist_anime.jsonl.kept-1`, or the next free number, with a warning. The exception is a dataset of `anilist_crawl` alone with the same `--max-id`: an entry that AniList removed is dropped and no old file stays. For a folder of harvestkit 0.1.4a1, or one with a failed part, the first `--refresh` can add the old rows to the new file and keep no copy, as the [run page of harvestkit](https://github.com/LeMetadatarr/harvestkit/blob/dev/docs/run.md) says.
-- A checkpoint of pyanilist 1.0.1a1 or earlier that stopped at the 5000 limit continues with the ids, from id 1. With pyanilist 0.1.2a4 or earlier, such a run wrote a finished checkpoint: delete `anilist_anime_checkpoint.json`, or run with `--refresh`.
+- An unfinished `anilist_anime` checkpoint of pyanilist 1.0.1a1 or earlier starts its type again at id 1, and adds no entry a second time. A checkpoint of 1.0.2a1 or 1.0.3a1 goes on after its last id. With pyanilist 0.1.2a4 or earlier, such a run wrote a finished checkpoint: delete `anilist_anime_checkpoint.json`, or run with `--refresh`.
 
 ## Timeout, proxy and user agent
 
@@ -113,7 +109,7 @@ source.session().proxies.update({"https": "http://127.0.0.1:3128"})
 
 ## Rate limit
 
-AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/rate-limiting.md) to 90 requests per minute, and to 30 while the API is in a degraded state. The response header `X-RateLimit-Limit` gives the value that applies. The default delay of 0.7 seconds is faster than 30 per minute, so use `--delay 2`.
+AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/rate-limiting.md) to 90 requests per minute, and to 30 while the API is in a degraded state. The response header `X-RateLimit-Limit` gives the value that applies. Without `--delay`, the harvester keeps 2 seconds between requests until the header names a limit, and then the time that the header gives: 2 seconds at 30, and 0.7 seconds at 90. The time is never less than 0.5 seconds. `--delay` sets a fixed time.
 
 ## Errors
 
@@ -126,7 +122,7 @@ AniList [limits its API](https://github.com/AniList/docs/blob/HEAD/docs/guide/ra
 
 Each failure goes to the log. Network and HTTP errors, and unreadable replies, have separate attempt counts.
 
-`anilist_anime`: a type that fails after its attempts, or with HTTP 400, does not stop the other types. At the end the run raises `RuntimeError` with the names of the failed types. The next run reads them again from the failed page.
+`anilist_anime`: a type that fails after its attempts, or with HTTP 400, does not stop the other types. At the end the run raises `RuntimeError` with the names of the failed types. The next run reads them again from the failed batch.
 
 `anilist_crawl`: a batch that fails after its attempts goes into the checkpoint, and the crawl continues. A warning at the end names the failed batches, and the next run fetches them again. After 3 failed batches in a row the crawl stops with the error of the last one. The number 3 is a choice of this harvester: it takes such a row to mean that the service is down.
 
