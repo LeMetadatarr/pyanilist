@@ -1,10 +1,10 @@
-"""AniList sequential ID scan — complete catalog in ~400 requests.
+"""AniList sequential ID scan of the complete catalog.
 
 AniList's GraphQL endpoint caps paginated queries at page 50 (2500 results
 max per media type). This scraper bypasses that entirely by using the
 ``id_in`` filter: query arbitrary batches of IDs directly, no pagination
-needed. IDs are sequential integers starting at 1; the active range is
-currently ~1-180,000.
+needed. IDs are sequential integers starting at 1. Without ``--max-id``, each
+run asks AniList for its highest id and scans up to it.
 
 Strategy:
   1. Walk the full ID range in ``BATCH_SIZE`` chunks using ``id_in``.
@@ -28,6 +28,7 @@ Run it::
 from __future__ import annotations
 
 import logging
+import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -41,7 +42,6 @@ LOG = logging.getLogger("metadatarr.scrapers")
 
 GRAPHQL_URL = "https://graphql.anilist.co"
 BATCH_SIZE = 500  # ids per request (well above perPage=50 — AniList returns whichever exist)
-DEFAULT_MAX_ID = 200_000
 MAX_FAILED_BATCHES = 3  # so many in a row mean that the service is down
 
 _BATCH_QUERY = """
@@ -62,6 +62,16 @@ query($ids: [Int], $page: Int) {
       studios(isMain: true) { nodes { id name } }
       averageScore popularity favourites isAdult
     }
+  }
+}
+"""
+
+
+_TOP_QUERY = """
+query {
+  Page(page: 1, perPage: 1) {
+    pageInfo { hasNextPage }
+    media(sort: ID_DESC) { id }
   }
 }
 """
@@ -98,7 +108,7 @@ class AniListCrawlSource(PaginatedJSONSource):
 
     def __init__(self, *, delay: Optional[float] = None) -> None:
         super().__init__(delay=delay)
-        self.max_id = DEFAULT_MAX_ID
+        self.max_id: Optional[int] = None  # None: the highest id of AniList
         self._reset()
 
     def _reset(self) -> None:
@@ -106,14 +116,15 @@ class AniListCrawlSource(PaginatedJSONSource):
         self._in_a_row = 0
         self._stop: Optional[Exception] = None
         self._open: Optional[Dict[str, Any]] = None  # failed batches at the end
+        self._end: Optional[int] = None  # the last id of this run
 
     @classmethod
     def add_cli_arguments(cls, parser) -> None:
-        parser.add_argument("--max-id", type=int, default=DEFAULT_MAX_ID,
-                            help="Upper bound of ID range to scan (default 200,000)")
+        parser.add_argument("--max-id", type=int,
+                            help="Last ID to scan (default: the highest ID on AniList)")
 
     def configure(self, args) -> None:
-        self.max_id = getattr(args, "max_id", DEFAULT_MAX_ID)
+        self.max_id = getattr(args, "max_id", None)
 
     def initial_cursor(self) -> int:
         return 1
@@ -163,9 +174,21 @@ class AniListCrawlSource(PaginatedJSONSource):
                 break
             page += 1
 
+    def _last_id(self, start: int) -> int:
+        """``max_id``, or else the highest id that AniList has."""
+        if self.max_id is not None:
+            return self.max_id
+        data = post_graphql(self, _TOP_QUERY, {}, "highest id")
+        end = data["media"][0]["id"]
+        batches = max(math.ceil((end - start + 1) / BATCH_SIZE), 0)
+        LOG.info("[%s] reading the ids %d to %d, in %d batches, about %d minutes or "
+                 "more at 30 requests a minute", self.name, start, end, batches,
+                 math.ceil(batches / 30))
+        return end
+
     def _batch(self, start: int, rows: List[Dict[str, Any]]) -> None:
         """Add the rows of one batch to *rows*, also those before a failed page."""
-        ids = list(range(start, min(start + BATCH_SIZE - 1, self.max_id) + 1))
+        ids = list(range(start, min(start + BATCH_SIZE - 1, self._end) + 1))
         media: List[Dict[str, Any]] = []
         try:
             self._fetch_batch(ids, media)
@@ -181,6 +204,8 @@ class AniListCrawlSource(PaginatedJSONSource):
             start, failed = cursor["next"], list(cursor["failed"])
         else:
             start, failed = int(cursor or 1), []
+        if self._end is None:
+            self._end = self._last_id(start or 1)
         rows: List[Dict[str, Any]] = []
         if self._retry:
             self._retry = False
@@ -192,7 +217,7 @@ class AniListCrawlSource(PaginatedJSONSource):
                     failed.append(first)
 
         next_start = None
-        if start is not None and start <= self.max_id:
+        if start is not None and start <= self._end:
             try:
                 self._batch(start, rows)
                 self._in_a_row = 0
@@ -202,7 +227,7 @@ class AniListCrawlSource(PaginatedJSONSource):
                 if self._in_a_row >= MAX_FAILED_BATCHES:
                     self._stop = exc  # raised after the engine wrote these rows
                     return rows, {"next": start + BATCH_SIZE, "failed": failed}
-            if start + BATCH_SIZE <= self.max_id:
+            if start + BATCH_SIZE <= self._end:
                 next_start = start + BATCH_SIZE
 
         if next_start is not None:
