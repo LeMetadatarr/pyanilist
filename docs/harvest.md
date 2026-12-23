@@ -42,7 +42,7 @@ anilist_anime
 anilist_crawl
 ```
 
-2. Harvest with `anilist_crawl`. It reads the IDs from 1 to `--max-id` in batches of 500, and returns anime and manga.
+2. Harvest with `anilist_crawl`. It reads the IDs from 1 to the highest ID on AniList, in batches of 500, and returns anime and manga. It asks AniList for that ID at each run. With `--max-id`, it ends there and does not ask. A highest ID of about 220,000 gives about 440 batches. Each batch is one request, and one more for each further 50 entries. A complete harvest fetches nothing more: use `--refresh` to read the IDs that AniList added.
 
 ```bash
 pyanilist-harvest anilist_crawl --output data --delay 2
@@ -65,7 +65,7 @@ Both write to `data/anilist_anime.jsonl`, and add no `anilist_id` a second time.
 | `--limit N` | `0` (no limit) | Stop after the page that brings the file to `N` rows |
 | `-v` | off | Debug log |
 | `--type` | `ANIME` | `anilist_anime` only: `ANIME`, `MANGA` or `ALL` |
-| `--max-id N` | `200000` | `anilist_crawl` only: last ID to scan |
+| `--max-id N` | the highest ID on AniList | `anilist_crawl` only: last ID to scan |
 
 ## Python calls
 
