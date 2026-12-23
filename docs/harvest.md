@@ -122,10 +122,10 @@ uv pip install --prerelease=allow ".[hf]"
 python -m harvestkit.publish --name anilist_anime --output data --dry-run
 ```
 
-An upload needs `--license`. For a licence that has no Hugging Face ID, give its name and a link:
+An upload needs `--license`. The data label is CC BY-NC-SA 4.0. It is a label for the data, not for the code:
 
 ```bash
-python -m harvestkit.publish --name anilist_anime --output data --license other --license-name "AniList terms of use" --license-link https://github.com/AniList/docs/blob/HEAD/docs/guide/terms-of-use.md --source-name AniList --source-url https://anilist.co
+python -m harvestkit.publish --name anilist_anime --output data --license cc-by-nc-sa-4.0 --source-name AniList --source-url https://anilist.co
 ```
 
 The command uploads a private dataset to `LeData/media-metadata-anilist-anime`.
