@@ -99,4 +99,4 @@ def test_a_walk_by_type_keeps_the_old_file_for_a_missing_entry(tmp_path, monkeyp
     harvest(monkeypatch, anilist_anime, ANIME, tmp_path)
     harvest(monkeypatch, anilist_anime, ANIME, tmp_path, "--refresh", known=(1, 2))
 
-    assert rows(tmp_path, "anilist_anime.jsonl.kept-1") == [1, 2, 3]
+    assert rows(tmp_path, "anilist_anime.jsonl.kept-1") == [1, 2, 3, 501]

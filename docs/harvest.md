@@ -26,7 +26,7 @@ print(Path("out/anilist_crawl_checkpoint.json").read_text())
 
 ```text
 1
-{"cursor": null, "total": 1, "size": 594}
+{"cursor": null, "total": 1, "size": 594, "dataset": "anilist_anime", "added": 1, "options": {"max_id": "1"}}
 ```
 
 ## Steps
