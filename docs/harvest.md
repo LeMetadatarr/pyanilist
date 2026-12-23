@@ -48,13 +48,25 @@ anilist_crawl
 pyanilist-harvest anilist_crawl --output data --delay 2
 ```
 
-3. As an alternative, harvest by media type with `anilist_anime`. AniList answers no more than 5000 entries for each type this way. If a type has more entries, the harvester ends the type there, gives a warning, and marks the harvest as not complete in the checkpoint. Use `anilist_crawl` to get all entries.
+3. As an alternative, harvest by media type with `anilist_anime`. AniList lists no more than 5000 entries of one type. Past them, the harvester asks the entries of that type by id, and reads all of them, see [Past 5000 entries](#past-5000-entries).
 
 ```bash
 pyanilist-harvest anilist_anime --type ALL --output data --delay 2
 ```
 
 Both write to `data/anilist_anime.jsonl`, and add no `anilist_id` a second time.
+
+## Past 5000 entries
+
+The listing is sorted by id. When AniList refuses a page past the 5000th entry, the harvester asks AniList for the highest id of the type. It then asks the ids after the last listed one, 500 to a batch, up to that id. A warning gives the range of ids, the number of batches and the time at 30 requests a minute. Each batch is logged.
+
+The requests for one type that is larger than 5000 entries are:
+
+- 101 requests for the listing, and one for the highest id.
+- One request for each batch of 500 ids. With a highest id of about 220,000, that is about 440 batches.
+- One more request for each further 50 entries of a batch.
+
+So such a type takes at least 500 requests, and more as it has more entries: 20 minutes or more at 30 requests a minute. A type with 5000 entries or fewer takes only the requests of the listing. A run that stops goes on at its batch. A batch that fails stops the type, and the next run asks it again.
 
 ## Options
 
@@ -82,10 +94,9 @@ Set `source.max_id` on the crawl, or `source.media_types` (for example `["MANGA"
 The harvester saves a checkpoint, `<harvester>_checkpoint.json`, after each page. Run the same command again to continue.
 
 - An `anilist_anime` checkpoint holds a position in the list of types. Do not change `--type` for the same `--output` directory.
-- A run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
+- Without `--refresh`, a run after a complete harvest fetches nothing until you delete its checkpoint file, also with other options.
 - `--refresh` collects all again and replaces the dataset. When rows of the old file are not in the new one, the old file stays as `anilist_anime.jsonl.kept-1`, or the next free number, with a warning. The exception is a dataset of `anilist_crawl` alone with the same `--max-id`: an entry that AniList removed is dropped and no old file stays. For a folder of harvestkit 0.1.4a1, or one with a failed part, the first `--refresh` can add the old rows to the new file and keep no copy, as the [run page of harvestkit](https://github.com/LeMetadatarr/harvestkit/blob/dev/docs/run.md) says.
-- A refresh of `anilist_anime` with a type that is cut short does not replace the dataset. Use `anilist_crawl` with a new `--output` folder.
-- With pyanilist 0.1.2a4 or earlier, a run that reached the 5000 limit wrote a finished checkpoint. To get the other entries, delete `anilist_anime_checkpoint.json`, or use `anilist_crawl`.
+- A checkpoint of pyanilist 1.0.1a1 or earlier that stopped at the 5000 limit continues with the ids, from id 1. With pyanilist 0.1.2a4 or earlier, such a run wrote a finished checkpoint: delete `anilist_anime_checkpoint.json`, or run with `--refresh`.
 
 ## Timeout, proxy and user agent
 
